@@ -1021,6 +1021,7 @@ function abaMesa(c) {
       <div><label>Tamanho</label><div class="pilulas">${[['p', 'Pequeno'], ['m', 'Médio'], ['g', 'Grande']].map(([k, n]) => `<button data-tam="${k}" class="${tamSel === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <button class="btn p" id="mGerar">${m.tipo === 'masmorra' ? 'Gerar outro mapa' : 'Gerar mapa'}</button>
       <div class="linha2"><button class="btn" id="mImg">Enviar imagem</button><button class="btn" id="mBranco">Grade em branco</button></div>
+      ${S.tokens.some((t) => !t.fichaId) ? `<button class="btn peq x" id="mTirarCr">Tirar todas as criaturas (${S.tokens.filter((t) => !t.fichaId).length})</button>` : ''}
       ${m.tipo === 'imagem' ? `<div><label>Tamanho da célula na imagem: <span id="escV">${m.imgEscala}</span> px</label><input type="range" id="mEsc" min="20" max="200" value="${m.imgEscala}"></div>` : ''}
       ${m.tipo === 'branco' ? `<div class="grade2"><div><label>Colunas</label><input type="number" id="mCols" value="${m.cols}"></div><div><label>Linhas</label><input type="number" id="mRows" value="${m.rows}"></div></div>` : ''}
       ${m.tipo === 'masmorra' ? `<p class="mut">${TEMAS[m.tema || 'cripta'].nome} com ${MAS ? MAS.salas.length : 0} áreas numeradas, que só você vê. A névoa revela sozinha a área onde um personagem entra; use "Sala inteira" para revelar manualmente.</p>` : ''}
@@ -1046,6 +1047,7 @@ function abaMesa(c) {
   if ($('#mEsc', c)) { $('#mEsc', c).oninput = (e) => { $('#escV').textContent = e.target.value; S.mapa.imgEscala = +e.target.value; prepararMapa(); }; $('#mEsc', c).onchange = (e) => fazer({ k: 'mapa', m: { imgEscala: +e.target.value, tipo: 'imagem' } }); }
   ['mCols', 'mRows'].forEach((id) => { if ($('#' + id, c)) $('#' + id, c).onchange = () => fazer({ k: 'mapa', m: { tipo: 'branco', cols: clamp(+$('#mCols', c).value || 30, 5, 120), rows: clamp(+$('#mRows', c).value || 20, 5, 120) } }); });
   if ($('#mConv', c)) $('#mConv', c).onclick = copiarConvite;
+  if ($('#mTirarCr', c)) $('#mTirarCr', c).onclick = () => confirmar('Tirar todas as criaturas e NPCs da mesa? As fichas dos jogadores continuam.', () => { tirarCriaturas(); renderAba(); }, 'Tirar criaturas');
   $$('[data-cl]', c).forEach((b) => (b.onclick = () => { const k = b.dataset.cl; fazer({ k: 'clima', c: { [k]: !(S.clima || {})[k] } }); renderAba(); }));
   if ($('#mLic', c)) $('#mLic', c).onclick = () => Licenca.abrir(Licenca.valida() ? 'comprar' : (Licenca.estado().conta ? 'comprar' : 'email'), null);
   if ($('#rgDano', c)) $('#rgDano', c).onchange = (e) => { fazer({ k: 'regras', r: { autoDano: e.target.checked } }); toast(e.target.checked ? 'Dano automático ligado.' : 'Dano automático desligado: ajuste os PV à mão.'); };
@@ -1053,7 +1055,18 @@ function abaMesa(c) {
   if ($('#mExp', c)) $('#mExp', c).onclick = exportarMesa;
   if ($('#mImp', c)) $('#mImp', c).onclick = importarMesa;
 }
-function confirmarTroca(acao) { if (S.mapa.tipo === 'vazio') return acao(); confirmar('Trocar o mapa? A névoa e as áreas serão reiniciadas. Fichas e criaturas continuam.', acao, 'Trocar mapa'); }
+// troca de mapa: pergunta se as criaturas do mapa anterior saem (as fichas dos jogadores sempre ficam)
+function tirarCriaturas() { S.tokens.filter((t) => !t.fichaId).forEach((t) => fazer({ k: 'tokDel', id: t.id })); }
+function confirmarTroca(acao) {
+  const n = S.tokens.filter((t) => !t.fichaId).length;
+  if (S.mapa.tipo === 'vazio' && !n) return acao();
+  if (!n) return confirmar('Trocar o mapa? A névoa e as áreas serão reiniciadas. As fichas continuam.', acao, 'Trocar mapa');
+  modal(`<h3>Trocar o mapa?</h3><p class="mut" style="font-size:15px;color:var(--suave)">Há ${n} ${n === 1 ? 'criatura' : 'criaturas'} na mesa. A névoa e as áreas serão reiniciadas; as fichas dos jogadores continuam.</p>
+    <button class="btn p" id="tcTirar">Trocar e tirar as criaturas</button><button class="btn" id="tcManter">Trocar e manter as criaturas</button><button class="btn peq" onclick="fecharModal()">Cancelar</button>`, (m) => {
+    $('#tcTirar', m).onclick = () => { fecharModal(); tirarCriaturas(); acao(); };
+    $('#tcManter', m).onclick = () => { fecharModal(); acao(); };
+  });
+}
 function exportarMesa() { const blob = new Blob([JSON.stringify({ runa: 1, mesa: S, img: imgDataURL, notasMestre })], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `runa-${(S.nome || 'mesa').replace(/\W+/g, '-').toLowerCase()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 function importarMesa() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
