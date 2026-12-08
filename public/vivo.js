@@ -62,7 +62,7 @@ const Vivo = (() => {
     for (const k of TIPOS) {
       if (!mascaras[k]) continue; const [bx, by, bw, bh] = caixas[k]; const w = Math.ceil(bw * Q), h = Math.ceil(bh * Q); if (w < 2 || h < 2) continue;
       if (k === 'agua' && base) {
-        const g = tela(w, h); const sb = (base.naturalWidth || base.width) / mw; const passo = 2;
+        const g = tela(w, h); const sb = (base.naturalWidth || base.videoWidth || base.width) / mw; const passo = 2;
         for (let y = 0; y < h; y += passo) { const wy = by + y / Q; const dx = Math.sin(wy * 0.045 + t * 0.0016) * 5 + Math.sin(wy * 0.11 - t * 0.0027) * 2.2; g.drawImage(base, (bx + dx) * sb, wy * sb, bw * sb, (passo / Q) * sb, 0, y, w, passo); }
         g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(10,70,100,.14)'; g.fillRect(0, 0, w, h);
         padrao(g, textura('causticas'), t * 0.012 - bx * Q, t * 0.007 - by * Q, 0.9, 0.22, 'lighter');

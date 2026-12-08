@@ -43,7 +43,9 @@ function estadoVazio(nome, codigo) {
   };
 }
 const ehMestre = () => MESA && MESA.papel === 'mestre';
-let imgMapa = null; // HTMLImageElement do mapa enviado
+let imgMapa = null; // HTMLImageElement (ou vídeo) do mapa
+const largMapa = (im) => im.naturalWidth || im.videoWidth || im.width;
+const altMapa = (im) => im.naturalHeight || im.videoHeight || im.height;
 let imgDataURL = null;
 
 /* ===================== mapa ===================== */
@@ -53,11 +55,11 @@ function prepararMapa() {
   const m = S.mapa; MAS = null; camadaMapa = null;
   if (m.tipo === 'masmorra') { MAS = gerarMapa(m.tema || 'cripta', m.seed, m.tam); m.cols = MAS.W; m.rows = MAS.H; camadaMapa = pintarMapa(MAS, m.seed); }
   else if (m.tipo === 'imagem') {
-    if (m.pronto && (!imgMapa || imgMapa._pronto !== m.pronto)) { const c_id = m.pronto; const c = pronto(c_id, () => { if (S.mapa.pronto === c_id) { prepararMapa(); setTimeout(centralizar, 30); } }); imgMapa = c ? c.img : null; imgDataURL = null; }
+    if (m.pronto && (!imgMapa || imgMapa._pronto !== m.pronto)) { if (imgMapa && imgMapa.tagName === 'VIDEO') imgMapa.pause(); const c_id = m.pronto; const c = pronto(c_id, () => { if (S.mapa.pronto === c_id) { prepararMapa(); setTimeout(centralizar, 30); } }); imgMapa = c ? c.img : null; imgDataURL = null; }
     else if (!m.pronto && imgMapa && imgMapa._pronto) imgMapa = null;
   }
   if (m.tipo === 'imagem' && imgMapa) {
-    const esc_ = CS / (m.imgEscala || 70); m.cols = Math.ceil(imgMapa.naturalWidth * esc_ / CS); m.rows = Math.ceil(imgMapa.naturalHeight * esc_ / CS);
+    const esc_ = CS / (m.imgEscala || 70); m.cols = Math.ceil(largMapa(imgMapa) * esc_ / CS); m.rows = Math.ceil(altMapa(imgMapa) * esc_ / CS); if (imgMapa.tagName === 'VIDEO' && imgMapa.paused) imgMapa.play().catch(() => {});
   }
   pedirDesenho();
 }
@@ -280,7 +282,7 @@ function desenhar(tq) {
   const m = S.mapa, mw = m.cols * CS, mh = m.rows * CS;
   // mapa
   if (m.tipo === 'masmorra' && camadaMapa) ctx.drawImage(camadaMapa, 0, 0);
-  else if (m.tipo === 'imagem' && imgMapa) { const e = CS / (m.imgEscala || 70); ctx.drawImage(imgMapa, 0, 0, imgMapa.naturalWidth * e, imgMapa.naturalHeight * e); }
+  else if (m.tipo === 'imagem' && imgMapa) { const e = CS / (m.imgEscala || 70); const lw = largMapa(imgMapa) * e, lh = altMapa(imgMapa) * e; ctx.drawImage(imgMapa, 0, 0, lw, lh); const pc = imgMapa._pronto && pronto(imgMapa._pronto); if (pc && pc.recorte) { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(pc.recorte, 0, 0, lw, lh); ctx.restore(); } if (imgMapa.tagName === 'VIDEO') precisaDesenhar = true; }
   else if (m.tipo === 'imagem') { ctx.fillStyle = '#0A1A1F'; ctx.fillRect(0, 0, mw, mh); }
   else if (m.tipo === 'branco') { ctx.fillStyle = '#0E2228'; ctx.fillRect(0, 0, mw, mh); }
   if (vivo && m.tipo === 'masmorra') Efeitos.fundo(ctx, MAS, T_, visivel);
@@ -293,6 +295,7 @@ function desenhar(tq) {
     // grade
     ctx.strokeStyle = m.tipo === 'masmorra' ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.14)'; ctx.lineWidth = 1 / cam.z;
     ctx.beginPath(); for (let x = 0; x <= m.cols; x++) { ctx.moveTo(x * CS, 0); ctx.lineTo(x * CS, mh); } for (let y = 0; y <= m.rows; y++) { ctx.moveTo(0, y * CS); ctx.lineTo(mw, y * CS); } ctx.stroke();
+    if (m.tipo === 'imagem' && imgMapa && imgMapa._pronto) { const pc = pronto(imgMapa._pronto); if (pc && pc.recorte) { const e = CS / (m.imgEscala || 70); ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(pc.recorte, 0, 0, largMapa(imgMapa) * e, altMapa(imgMapa) * e); ctx.restore(); } }
     // números das salas para o mestre
     if (ehMestre() && MAS) { ctx.font = '700 18px Urbanist, Arial'; ctx.fillStyle = 'rgba(23,233,213,.55)'; MAS.salas.forEach((s, i) => ctx.fillText(String(i + 1), s.x * CS + 8, s.y * CS + 22)); }
   }
