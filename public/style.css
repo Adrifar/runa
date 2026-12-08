@@ -454,3 +454,7 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 .c-atks{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
 .c-atk{display:grid;grid-template-columns:1.3fr .6fr 1.6fr auto;gap:6px;align-items:center}
 .c-atk input{padding:8px;min-width:0}
+.nova-versao{border:1px solid rgba(255,181,71,.7);background:rgba(255,181,71,.15);color:#FFB547;border-radius:999px;padding:5px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;animation:abPulsa 2.2s ease-in-out infinite}
+.nova-versao b{color:#fff}
+@media (max-width:900px){.nova-versao{padding:4px 9px;font-size:11.5px}}
+@media (max-width:900px){.nova-versao .nv-t{display:none}.nova-versao{flex:none}}

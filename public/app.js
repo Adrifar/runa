@@ -503,6 +503,7 @@ function montarMesa() {
     <div class="nome-mesa" id="nomeMesa"></div>
     ${MESA.solo ? '' : `<button class="cod" id="btCod" title="Copiar convite">${esc(MESA.codigo)}</button>`}
     <div class="on" id="conexao"><i></i><span></span></div>
+    <button class="nova-versao ${versaoNova ? '' : 'oculto'}" id="btVersao" title="Há uma versão nova do Runa"><span class="nv-t">Nova versão · </span><b>Atualizar</b></button>
     <div class="esp"></div>
     <span class="papel ${ehMestre() ? '' : 'j'}">${MESA.solo ? 'Solo' : ehMestre() ? 'Mestre' : 'Jogador'}</span>
     <a class="btn peq" id="btAjuda" href="/manual.html" target="_blank" rel="noopener" title="Manual do Runa" aria-label="Ajuda">?</a>
@@ -1417,4 +1418,29 @@ setInterval(() => { if (MESA && S && MESA.papel === 'jogador' && sincronizado) {
 
 document.addEventListener('pointerdown', () => Som.destravar(), { once: true });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && alvoModo) { cancelarAlvo(); toast('Ataque cancelado.'); } });
-window.addEventListener('DOMContentLoaded', () => { telaEntrada(); abertura(() => { const n = $('#eNome'); if (n) n.focus(); }); requestAnimationFrame(desenhar); if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.RUNA_PREVIA) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+/* ===================== versão nova ===================== */
+// o build grava a versão em /versao.json; se mudar, aparece "Nova versão · Atualizar" ao lado do "Ao vivo"
+let versaoNova = false;
+function conferirVersao() {
+  if (window.RUNA_PREVIA || !window.RUNA_VERSAO) return;
+  fetch('/versao.json?t=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+    if (!j.v || j.v === window.RUNA_VERSAO || versaoNova) return;
+    if (!MESA) { location.reload(); return; } // fora da mesa, atualiza sem perguntar
+    versaoNova = true; const b = $('#btVersao'); if (b) b.classList.remove('oculto');
+    toast('Saiu uma versão nova do Runa. Toque em Atualizar no topo.');
+  }).catch(() => {});
+}
+function atualizarVersao() {
+  if (MESA) { try { sessionStorage.setItem('runa_voltar', JSON.stringify(MESA)); } catch {} if (S && ehMestre()) ls.set('runa_mesa_' + S.codigo, S); }
+  location.reload();
+}
+// depois de atualizar, volta direto para a mesa em que estava
+function voltarParaMesa() {
+  let m = null; try { m = JSON.parse(sessionStorage.getItem('runa_voltar') || 'null'); sessionStorage.removeItem('runa_voltar'); } catch {}
+  if (!m) return false;
+  if (m.papel === 'mestre') { const s_ = ls.get('runa_mesa_' + m.codigo, null); if (!s_) return false; S = s_; } else S = null;
+  entrar(m); return true;
+}
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#btVersao')) atualizarVersao(); });
+setInterval(conferirVersao, 120000); document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersao(); });
+window.addEventListener('DOMContentLoaded', () => { telaEntrada(); if (voltarParaMesa()) { requestAnimationFrame(desenhar); setTimeout(conferirVersao, 5000); return; } abertura(() => { const n = $('#eNome'); if (n) n.focus(); }); setTimeout(conferirVersao, 5000); requestAnimationFrame(desenhar); if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.RUNA_PREVIA) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
