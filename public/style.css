@@ -414,3 +414,14 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 .lic-ok{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:32px;font-weight:800;color:#06202A;background:linear-gradient(135deg,#17E9D5,#3FD8A8);align-self:center}
 .lic .lnk{background:none;border:0;color:#17E9D5;text-decoration:underline;padding:0;font:inherit;cursor:pointer}
 .lic section[hidden]{display:none}
+/* barra de opções recolhida no celular: toque de novo na ferramenta para abrir */
+#opcFerr.recolhida{display:none!important}
+
+/* campanha na aba Mesa */
+.camp{display:flex;flex-direction:column;gap:8px}
+.camp-cab{display:flex;gap:12px;align-items:center}.camp-cab img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none}
+.camp-cab b{font-family:Urbanist,Arial,sans-serif;font-size:16px;display:block}.camp-cab small{color:var(--suave)}
+.camp-caps{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.camp-caps button{text-align:left;padding:8px 10px;border-radius:10px;border:1px solid var(--linha);background:rgba(255,255,255,.03);color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.camp-caps button b{display:block;font-size:12px;color:#FFB547}
+.camp a.btn{color:inherit}

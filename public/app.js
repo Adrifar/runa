@@ -416,6 +416,7 @@ function ligarMapa() {
     cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z, c: mundo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) }; arrasto = null; regua = null; pincel = null; areaTmp = null; return; }
     if (!S || S.mapa.tipo === 'vazio') return;
+    if (ehCelular() && ['regua', 'area', 'nevoa', 'vivo'].includes(ferramenta) && !opcRecolhida) { opcRecolhida = true; $('#opcFerr').classList.add('recolhida'); }
     const [wx, wy] = mundo(e.offsetX, e.offsetY);
     const agora = Date.now(); if (agora - ultimoToque < 320) { mandarEfemero({ tipo: 'ping', x: wx, y: wy, cor: corMinha() }); ultimoToque = 0; return; } ultimoToque = agora;
     if (alvoModo) { const alvo = tokenEm(wx, wy); const m = alvoModo; cancelarAlvo(); if (alvo && alvo.id !== m.de) { dispararFx(m.de, alvo.id, m.fx); if (m.aoAcertar) m.aoAcertar(alvo); } else toast('Ataque cancelado.'); return; }
@@ -452,6 +453,7 @@ function ligarMapa() {
     if (pincel) { const cells = [...pincel.cells]; const on = pincel.on; pincel = null; if (cells.length) fazer({ k: 'nevoa', cells, on }); return; }
     if (areaTmp) { const a = areaTmp; areaTmp = null; fazer({ k: 'areaAdd', a }); if (opc.magia) { const mg = opc.magia; opc.magia = null; setTimeout(() => mg.resolver(a), 350); ferramenta = 'mover'; montarFerramentas(); } return; }
     if (arrasto && arrasto.tok && arrasto.moveu) {
+      recolherTokInfo();
       const t = arrasto.tok, tam = t.tam || 1; let x = Math.floor(arrasto.wx / CS - (tam - 1) / 2), y = Math.floor(arrasto.wy / CS - (tam - 1) / 2);
       x = clamp(x, 0, S.mapa.cols - tam); y = clamp(y, 0, S.mapa.rows - tam);
       if (MAS && !ehMestre() && !passa(x, y)) toast(MAS.g[y * MAS.W + x] === 2 ? 'A porta está fechada. Toque nela para abrir.' : 'Esse espaço está bloqueado.');
@@ -537,13 +539,17 @@ function montarFerramentas() {
   if (ehMestre()) h += `<button class="fb ${ferramenta === 'criatura' ? 'on' : ''}" id="fbMonstro">${svg('monstro')}<span class="dica">Adicionar criatura</span></button>`;
   h += `<button class="fb" id="fbCentro">${svg('centro')}<span class="dica">Enquadrar mapa</span></button>`;
   $('#ferr').innerHTML = h;
-  $$('#ferr [data-f]').forEach((b) => (b.onclick = () => { ferramenta = b.dataset.f; montarFerramentas(); montarOpcoes(); }));
+  $$('#ferr [data-f]').forEach((b) => (b.onclick = () => { opcRecolhida = ferramenta === b.dataset.f ? !opcRecolhida : false; ferramenta = b.dataset.f; montarFerramentas(); montarOpcoes(); }));
   if ($('#fbMonstro')) $('#fbMonstro').onclick = () => { ferramenta = 'criatura'; montarFerramentas(); editarCriatura(null); };
   $('#fbCentro').onclick = centralizar;
   montarOpcoes();
 }
+// no celular, painéis que somem sozinhos depois de escolher a ação, para liberar o mapa
+const ehCelular = () => window.innerWidth <= 900;
+let opcRecolhida = false, tokInfoRecolhido = false;
+function recolherTokInfo() { if (!ehCelular()) return; tokInfoRecolhido = true; const b = $('#tokInfo'); if (b) b.classList.add('oculto'); }
 function montarOpcoes() {
-  const o = $('#opcFerr'); let h = '';
+  const o = $('#opcFerr'); let h = ''; o.classList.toggle('recolhida', opcRecolhida && ehCelular());
   if (ferramenta === 'nevoa' && ehMestre()) {
     h = `<label style="margin:0"><input type="checkbox" id="oNevAt" ${S.nevoa.ativa ? 'checked' : ''} style="width:auto"> Névoa ligada</label>
       <select id="oNevModo"><option value="1" ${opc.nevoaOn ? 'selected' : ''}>Revelar</option><option value="0" ${!opc.nevoaOn ? 'selected' : ''}>Esconder</option></select>
@@ -592,7 +598,7 @@ function fxDeAtaque(nome, dano) {
   if (d.includes('cortante')) return 'corte'; if (d.includes('perfurante')) return 'estocada'; return 'impacto';
 }
 let alvoModo = null, miraPos = null; // {de, fx, rotulo, aoAcertar}
-function pedirAlvo(t, fx, rotulo, aoAcertar) { alvoModo = { de: t.id, fx, rotulo, aoAcertar }; if (cv) cv.style.cursor = 'crosshair'; toast(`${rotulo}: toque no alvo`); pedirDesenho(); }
+function pedirAlvo(t, fx, rotulo, aoAcertar) { recolherTokInfo(); alvoModo = { de: t.id, fx, rotulo, aoAcertar }; if (cv) cv.style.cursor = 'crosshair'; toast(`${rotulo}: toque no alvo`); pedirDesenho(); }
 function cancelarAlvo() { alvoModo = null; miraPos = null; if (cv) cv.style.cursor = ''; pedirDesenho(); }
 function centroTok(t) { const tam = t.tam || 1; return [(t.x + tam / 2) * CS, (t.y + tam / 2) * CS]; }
 function tocarFx(deId, paraId, fx) {
@@ -619,7 +625,7 @@ function arrastavel(box) {
   }));
   const alca = $('.ti-alca', box); if (alca) alca.ondblclick = () => { tiPos = null; ls.set('runa_tipos', null); posicionarTokInfo(box); };
 }
-function selecionarToken(id) { tokSel = id; mostrarTokInfo(); marcarBarraTok(); pedirDesenho(); }
+function selecionarToken(id) { tokInfoRecolhido = false; tokSel = id; mostrarTokInfo(); marcarBarraTok(); pedirDesenho(); }
 function montarBarraTok() {
   const el = $('#barraTok'); if (!el || !S) return; const lista = S.mapa.tipo === 'vazio' ? [] : S.tokens.filter((t) => ehMestre() || t.dono === eu.id || (tokenVisivel(t) && (t.pj || revelado(Math.floor(t.x), Math.floor(t.y)))));
   const chave = lista.map((t) => t.id + (t.img || '') + (t.pv > 0) + t.nome).join('|') + ehMestre(); if (el.dataset.k === chave) return marcarBarraTok(); el.dataset.k = chave;
@@ -633,6 +639,7 @@ function marcarBarraTok() { $$('#barraTok [data-bt]').forEach((b) => b.classList
 function mostrarTokInfo() {
   const box = $('#tokInfo'); const t = S && S.tokens.find((x) => x.id === tokSel);
   if (!t) { box.classList.add('oculto'); return; }
+  if (tokInfoRecolhido && ehCelular()) { box.classList.add('oculto'); return; }
   const verPV = t.pvMax > 0 && (ehMestre() || t.dono === eu.id || t.pj);
   const f = t.pvMax ? clamp(t.pv / t.pvMax, 0, 1) : 0; const b = t.ref && BESTIARIO.find((x) => x.i === t.ref);
   let h = `<div class="ti-alca" title="Arraste para mover"><i></i></div><div class="ti-cab"><img src="${esc(retratoDe(t))}" alt="" style="border-color:${esc(t.cor || corDe(t))}"><div><h4>${esc(t.nome)}</h4><small>${t.pj ? esc(t.classe || 'Personagem') : esc([b ? b.tn : '', t.tipo || 'criatura', b ? 'ND ' + b.nd : ''].filter(Boolean).join(' · '))}</small></div><button class="btn peq" id="tiX">✕</button></div>`;
@@ -947,6 +954,12 @@ function abaMesa(c) {
   const m = S.mapa;
   let h = `<div class="sec">`;
   if (ehMestre()) {
+    const caps = [['enseada', '1', 'Os Ossos que Falam', 'nível 1'], ['cranio', '2', 'O Olho que Acorda', 'níveis 2 a 3'], ['astrolabio', '3', 'A Hora das Estrelas', 'níveis 3 a 4'], ['masmorra', '4', 'As Mil Câmaras', 'níveis 4 a 5']];
+    const thumb = (id) => (MAPAS_PRONTOS.find((p) => p.id === id) || {}).thumb || '';
+    h += `<div class="cab"><h3>Campanha</h3></div><div class="card camp"><div class="camp-cab"><img src="${thumb('cranio')}" alt=""><div><b>O Despertar do Dragão Rúnico</b><small>4 capítulos, um em cada mapa pintado · para 3 a 5 jogadores</small></div></div>
+      <a class="btn" href="/campanha.html" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ler a campanha (só para o mestre)</a>
+      <div class="camp-caps">${caps.map(([id, n, t, nv]) => `<button data-cap="${id}"><b>Capítulo ${n} · ${nv}</b>${t}</button>`).join('')}</div>
+      <p class="mut" style="margin:0">Cada capítulo abre o mapa dele. Os itens da campanha ficam no inventário, no filtro Campanha.</p></div>`;
     h += `<div class="cab"><h3>Mapa</h3></div>
     <div class="card sec">
       <div><label>Mapas pintados</label>${cartoesProntos(m.tipo === 'imagem' ? m.pronto : null)}</div>
@@ -969,6 +982,7 @@ function abaMesa(c) {
   if (ehMestre()) h += `<div class="cab"><h3>Mesa</h3></div><div class="card sec"><div><label>Nome da mesa</label><input id="mNome" value="${esc(S.nome)}"></div><div class="linha2"><button class="btn" id="mExp">Exportar mesa</button><button class="btn" id="mImp">Importar</button></div></div>`;
   h += `</div>`; c.innerHTML = h;
   $$('[data-pronto]', c).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto)));
+  $$('[data-cap]', c).forEach((b) => (b.onclick = () => { usarPronto(b.dataset.cap); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
   $$('[data-tema]', c).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; $$('[data-tema]', c).forEach((x) => x.classList.toggle('on', x === b)); }));
   $$('[data-tam]', c).forEach((b) => (b.onclick = () => { tamSel = b.dataset.tam; $$('[data-tam]', c).forEach((x) => x.classList.toggle('on', x === b)); }));
   if ($('#mGerar', c)) $('#mGerar', c).onclick = () => confirmarTroca(() => novoMapa());
@@ -1222,7 +1236,7 @@ function lancarMagia(m, circ, tokForcado) {
   const cj = conjurador(f) || { mod: 0, pb: 2, cd: 12, atq: 4, nivel: 1, at: 'int' }; const quem = t.nome; const fx = fxMagia(m); const dano = danoMagia(m, circ, cj); const cura = curaMagia(m, circ, cj);
   const rotulo = `${quem} · ${m.n}${m.l && circ > m.l ? ` (${circ}º círculo)` : ''}`;
   const rolarDano = () => { if (dano) setTimeout(() => rolar(dano, { rotulo: `${rotulo} · dano${m.dt ? ' ' + m.dt : ''}`, semAnim: true }), 260); };
-  if (window.innerWidth <= 900) $('#painel').classList.add('fechado');
+  if (window.innerWidth <= 900) { $('#painel').classList.add('fechado'); recolherTokInfo(); }
   if (m.area && m.area[0] && !m.atk && (m.cd || dano)) {
     ferramenta = 'area'; opc.areaTipo = m.area[0]; opc.areaPes = m.area[1]; opc.areaCor = COR_DANO[m.dt] || '#9B6BFF'; opc.magia = { m, rolarDano, rotulo, cj, resolver: (a) => { const alvos = tokensNaArea(a, t.id); if (m.cd) resolverTR(rotulo, alvos, m, cj.cd, dano); else rolarDano(); } }; montarFerramentas(); montarOpcoes();
     toast(`${m.n}: arraste no mapa para posicionar a área${m.cd ? ` · TR de ${NOME_ATR[m.cd[0]]} CD ${cj.cd}` : ''}`); return;
