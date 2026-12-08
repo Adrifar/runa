@@ -900,7 +900,7 @@ function editarCriatura(t) {
       <div><label>Nome</label><input id="cNome" value="${esc(t.nome)}" placeholder="Ex.: Guardião da cripta"></div>
       <div class="grade2"><div><label>Tipo</label><select id="cTipo">${TIPOS.map((x) => `<option ${x === t.tipo ? 'selected' : ''}>${x}</option>`).join('')}</select></div><div><label>Tamanho</label><select id="cTam"><option value="1">Médio ou menor</option><option value="2">Grande (2×2)</option><option value="3">Enorme (3×3)</option><option value="4">Imenso (4×4)</option></select></div></div>
       <div class="grade3"><div><label>PV</label><input id="cPV" type="number" value="${t.pvMax || 0}"></div><div><label>CA</label><input id="cCA" type="number" value="${t.ca || 10}"></div><div><label>Bônus inic.</label><input id="cIni" type="number" value="${t.ini || 0}"></div></div>
-      <div><label>Ataques</label><div id="cAtks" class="c-atks"></div><button class="btn peq" id="cAddAt" type="button">+ Ataque</button><p class="mut" style="margin:4px 0 0">Ex.: Garra · +4 · 1d6+2 cortante. O tipo de dano escolhe o efeito no mapa.</p></div>
+      <div><label>Ataques</label><div id="cAtks" class="c-atks"></div><button class="btn peq" id="cAddAt" type="button">+ Ataque</button><p class="mut" style="margin:4px 0 0">Preencha nome, bônus e dano. Ex.: Garra · +4 · 1d6+2 cortante. O tipo de dano escolhe o efeito no mapa.</p></div>
     </div>
     <div class="grade2">${novo ? '<div><label>Quantidade</label><input id="cQtd" type="number" min="1" max="20" value="1"></div>' : '<div></div>'}<label class="ck-l"><input id="cOc" type="checkbox" ${t.oculto ? 'checked' : ''}> Oculta dos jogadores</label></div>
     <button class="btn p" id="cOk">${novo ? 'Colocar no mapa' : 'Salvar'}</button>`, (m) => {
@@ -908,7 +908,7 @@ function editarCriatura(t) {
     // ataques: os da própria criatura, ou os do bestiário ao editar uma criatura de lá
     const bRef = t.ref && BESTIARIO.find((x) => x.i === t.ref); let atks = (t.at || (bRef ? bRef.at : []) || []).map((a) => [...a]);
     const lerAtks = () => { atks = $$('.c-atk', m).map((r) => [$('.ca-n', r).value.trim(), +$('.ca-b', r).value || 0, $('.ca-d', r).value.trim()]); };
-    const desenharAtks = () => { $('#cAtks', m).innerHTML = atks.map((a, i) => `<div class="c-atk"><input class="ca-n" placeholder="Nome" value="${esc(a[0])}"><input class="ca-b" type="number" placeholder="+0" value="${a[1]}"><input class="ca-d" placeholder="1d6+2 cortante" value="${esc(a[2])}"><button class="btn peq x" data-rmat="${i}" type="button">✕</button></div>`).join('');
+    const desenharAtks = () => { $('#cAtks', m).innerHTML = atks.map((a, i) => `<div class="c-atk"><input class="ca-n" placeholder="Nome" aria-label="Nome do ataque" value="${esc(a[0])}"><input class="ca-b" type="number" placeholder="Bônus" aria-label="Bônus de acerto" value="${a[1]}"><input class="ca-d" placeholder="Dano" aria-label="Dano, por exemplo 1d6+2 cortante" value="${esc(a[2])}"><button class="btn peq x" data-rmat="${i}" type="button">✕</button></div>`).join('');
       $$('[data-rmat]', m).forEach((b_) => (b_.onclick = () => { lerAtks(); atks.splice(+b_.dataset.rmat, 1); desenharAtks(); })); };
     desenharAtks(); $('#cAddAt', m).onclick = () => { lerAtks(); atks.push(['', 0, '']); desenharAtks(); const ns = $$('.ca-n', m); ns[ns.length - 1].focus(); };
     const trocaModo = (md) => { modo = md; $$('[data-md]', m).forEach((b) => b.classList.toggle('on', b.dataset.md === md)); $('#cB', m).classList.toggle('oculto', md !== 'b'); $('#cP', m).classList.toggle('oculto', md !== 'p'); if ($('#cC', m)) $('#cC', m).classList.toggle('oculto', md !== 'c'); if ($('#cQtd', m)) $('#cQtd', m).closest('div').style.visibility = md === 'c' ? 'hidden' : ''; };
@@ -938,7 +938,9 @@ function editarCriatura(t) {
       if (novo && modo === 'c') { if (!npcSel) return toast('Escolha um personagem da lista.'); const [cid, k] = npcSel.split(':'); const base = baseNpc(CAMPANHAS.find((c) => c.id === cid), k); if (base) colocarCriaturas(base, 1, oc); fecharModal(); return; }
       if (novo && modo === 'b') { if (!escolhido) return toast('Escolha uma criatura da lista.'); const b = escolhido; colocarCriaturas({ nome: b.n, tipo: b.t, ref: b.i, pvMax: b.pv, ca: b.ca, ini: b.ini, tam: b.tam, cor: PAL_TIPO[b.t] ? PAL_TIPO[b.t][0] : '#17E9D5', img: null }, q, oc); fecharModal(); return; }
       const tipo = $('#cTipo', m).value;
-      lerAtks(); const at = atks.filter((a) => a[0] && /\d+d\d+|^\d/.test(a[2]));
+      lerAtks(); const semDano = atks.find((a) => a[0] && !/\d+d\d+|^\d/.test(a[2]));
+      if (semDano) { toast(`Preencha o dano de ${semDano[0]}, por exemplo 1d6+2 cortante.`); const r = $$('.c-atk', m).find((x) => $('.ca-n', x).value.trim() === semDano[0]); if (r) $('.ca-d', r).focus(); return; }
+      const at = atks.filter((a) => a[0] && /\d+d\d+|^\d/.test(a[2]));
       const base = { nome: $('#cNome', m).value.trim() || 'Criatura', tipo, pvMax: +$('#cPV', m).value || 0, ca: +$('#cCA', m).value || 10, ini: +$('#cIni', m).value || 0, tam: +$('#cTam', m).value, cor: PAL_TIPO[tipo] ? PAL_TIPO[tipo][0] : '#17E9D5', img: imgNova, at };
       if (novo) colocarCriaturas(base, q, oc); else fazer({ k: 'tokSet', t: { id: t.id, ...base, oculto: oc, pv: Math.min(t.pv, base.pvMax) } });
       fecharModal();
