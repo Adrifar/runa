@@ -1110,7 +1110,9 @@ function fichaEditor(c, f) {
   c.innerHTML = `<div class="sec">
     <div class="cab"><button class="btn peq" id="fVolta">← Fichas</button>${pode ? '<button class="btn peq x" id="fDel">Excluir</button>' : ''}</div>
     <div class="fhead" style="--cc:${esc(f.cor)}"><div class="ret"><img src="${esc(retratoDe(f))}" alt="Retrato de ${esc(f.nome)}"></div><div class="fh-tx"><input class="fh-nome" data-c="nome" value="${esc(f.nome)}" ${dis} aria-label="Nome"><div class="chips"><span class="chip cl">${esc(f.classe)} ${f.nivel}</span><span class="chip">${esc(f.raca)}</span><span class="chip">CA ${f.ca}</span></div>${pode ? '<div class="linha2"><button class="btn peq" id="fImg">Trocar imagem</button><button class="btn peq" id="fImgP">Emblema</button><input type="color" data-c="cor" value="' + esc(f.cor) + '" title="Cor do token" style="width:44px;flex:none;padding:2px;height:34px"></div>' : ''}</div></div>
-    <div class="grade3"><div><label>Classe</label><select data-c="classe" ${dis}>${opt(CLASSES, f.classe)}</select></div><div><label>Raça</label><select data-c="raca" ${dis}>${opt(RACAS, f.raca)}</select></div><div><label>Nível</label><input type="number" min="1" max="20" data-c="nivel" value="${f.nivel}" ${dis}></div></div>
+    ${(() => { const clLivre = !CLASSES.includes(f.classe), rcLivre = !RACAS.includes(f.raca); const sel = (lista, v, livre, k) => `<select data-livre="${k}" ${dis}>${lista.map((x) => `<option ${!livre && x === v ? 'selected' : ''}>${x}</option>`).join('')}<option value="__outra" ${livre ? 'selected' : ''}>Outra…</option></select>`;
+      return `<div class="grade3"><div><label>Classe</label>${sel(CLASSES, f.classe, clLivre, 'classe')}</div><div><label>Raça</label>${sel(RACAS, f.raca, rcLivre, 'raca')}</div><div><label>Nível</label><input type="number" min="1" max="20" data-c="nivel" value="${f.nivel}" ${dis}></div></div>
+      ${clLivre || rcLivre ? `<div class="grade3">${clLivre ? `<div><label>Nome da classe</label><input data-c="classe" value="${esc(f.classe)}" placeholder="Ex.: Caçador de Dragões" ${dis}></div><div><label>Atributo de magia</label><select data-c="atrMagia" ${dis}>${[['', 'Nenhum'], ['int', 'Inteligência'], ['sab', 'Sabedoria'], ['car', 'Carisma']].map(([k, n]) => `<option value="${k}" ${(f.atrMagia || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}${rcLivre ? `<div><label>Nome da raça</label><input data-c="raca" value="${esc(f.raca)}" placeholder="Ex.: Povo das marés" ${dis}></div>` : ''}</div>` : ''}`; })()}
     <div class="grade3"><div><label>PV atual</label><input type="number" data-c="pv" value="${f.pv}" ${dis}></div><div><label>PV máx.</label><input type="number" data-c="pvMax" value="${f.pvMax}" ${dis}></div><div><label>CA</label><input type="number" data-c="ca" value="${f.ca}" ${dis}></div></div>
     ${pode ? `<div class="linha2"><button class="btn peq x" data-pv="-5">Dano 5</button><button class="btn peq x" data-pv="-1">Dano 1</button><button class="btn peq" data-pv="1">Cura 1</button><button class="btn peq" data-pv="5">Cura 5</button></div>` : ''}
     <div class="mut">Bônus de proficiência ${sinal(pb)} · Deslocamento ${f.desloc || 30} pés · Iniciativa ${sinal(mod(f.atr.des))}</div>
@@ -1130,7 +1132,11 @@ function fichaEditor(c, f) {
   $$('[data-mg]', c).forEach((b) => (b.onclick = () => { const m = magiaPor(b.dataset.mg); const t = tokenDaFicha(atual()); if (!t) { mgAberta = m.i; mgFiltro.q = m.n; abrirAba('magias'); return toast('Coloque o personagem no mapa para lançar a magia.'); } lancarMagia(m, m.l, t); }));
   if ($('#fImg', c)) { $('#fImg', c).onclick = async () => { const u = await escolherImagemRetrato(); if (u) { atual().img = u; salvarF(true); fichaEditor(c, atual()); } }; $('#fImgP', c).onclick = () => { atual().img = null; salvarF(true); fichaEditor(c, atual()); }; }
   if ($('#fDel', c)) $('#fDel', c).onclick = () => confirmar(`Excluir a ficha de ${f.nome}? O token sai do mapa.`, () => { fazer({ k: 'fichaDel', id: f.id }); fichaAberta = null; renderAba(); }, 'Excluir');
-  $$('[data-c]', c).forEach((i) => (i.oninput = () => { const v = i.type === 'number' ? +i.value : i.value; const a_ = atual(); if (i.dataset.c === 'classe' && PAL_CLASSE[a_.classe] && a_.cor === PAL_CLASSE[a_.classe][0]) a_.cor = PAL_CLASSE[v][0]; a_[i.dataset.c] = v; salvarF(i.tagName === 'SELECT' || i.type === 'color'); if (i.tagName === 'SELECT') fichaEditor(c, atual()); }));
+  $$('[data-c]', c).forEach((i) => (i.oninput = () => { const v = i.type === 'number' ? +i.value : i.value; const a_ = atual(); if (i.dataset.c === 'classe' && PAL_CLASSE[a_.classe] && PAL_CLASSE[v] && a_.cor === PAL_CLASSE[a_.classe][0]) a_.cor = PAL_CLASSE[v][0]; a_[i.dataset.c] = v; salvarF(i.tagName === 'SELECT' || i.type === 'color'); if (i.tagName === 'SELECT') fichaEditor(c, atual()); }));
+  $$('[data-livre]', c).forEach((i) => (i.onchange = () => { const k = i.dataset.livre; const a_ = atual(); let v = i.value;
+    if (v === '__outra') v = k === 'classe' ? 'Nova classe' : 'Nova raça';
+    if (k === 'classe' && PAL_CLASSE[a_.classe] && a_.cor === PAL_CLASSE[a_.classe][0] && PAL_CLASSE[v]) a_.cor = PAL_CLASSE[v][0];
+    a_[k] = v; salvarF(true); fichaEditor(c, atual()); if (i.value === '__outra') { const inp = $(`input[data-c=${k}]`, c); if (inp) { inp.focus(); inp.select(); } } }));
   $$('[data-a]', c).forEach((i) => (i.oninput = () => { atual().atr[i.dataset.a] = +i.value || 10; salvarF(); }));
   $$('[data-a]', c).forEach((i) => (i.onchange = () => fichaEditor(c, atual())));
   $$('[data-c=nivel],[data-c=ca]', c).forEach((i) => (i.onchange = () => fichaEditor(c, atual())));
@@ -1257,8 +1263,8 @@ const NOME_ATR = { for: 'Força', des: 'Destreza', con: 'Constituição', int: '
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const magiaPor = (i) => GRIMORIO.find((m) => m.i === i);
 function conjurador(f) {
-  if (!f) return null; const pb = 2 + Math.floor((Math.max(1, +f.nivel || 1) - 1) / 4); const at = ATR_CONJ[f.classe] || 'int'; const m = mod(f.atr[at]);
-  return { at, mod: m, pb, cd: 8 + pb + m, atq: pb + m, nivel: +f.nivel || 1 };
+  if (!f) return null; const pb = 2 + Math.floor((Math.max(1, +f.nivel || 1) - 1) / 4); const at = ATR_CONJ[f.classe] || f.atrMagia || 'int'; const m = mod(f.atr[at]);
+  return { at, semMagia: !ATR_CONJ[f.classe] && !CLASSES.includes(f.classe) && !f.atrMagia, mod: m, pb, cd: 8 + pb + m, atq: pb + m, nivel: +f.nivel || 1 };
 }
 function fichaDoToken(t) { return t && t.fichaId ? S.fichas[t.fichaId] : null; }
 function minhaFicha() { const t = S.tokens.find((x) => x.id === tokSel && (x.dono === eu.id || ehMestre()) && x.fichaId); if (t) return S.fichas[t.fichaId]; if (fichaAberta && S.fichas[fichaAberta] && (S.fichas[fichaAberta].dono === eu.id || ehMestre())) return S.fichas[fichaAberta]; return Object.values(S.fichas).find((f) => f.dono === eu.id) || null; }
