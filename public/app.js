@@ -942,7 +942,7 @@ function editarCriatura(t) {
       if (semDano) { toast(`Preencha o dano de ${semDano[0]}, por exemplo 1d6+2 cortante.`); const r = $$('.c-atk', m).find((x) => $('.ca-n', x).value.trim() === semDano[0]); if (r) $('.ca-d', r).focus(); return; }
       const at = atks.filter((a) => a[0] && /\d+\s*d\s*\d+/i.test(a[2]));
       const base = { nome: $('#cNome', m).value.trim() || 'Criatura', tipo, pvMax: +$('#cPV', m).value || 0, ca: +$('#cCA', m).value || 10, ini: +$('#cIni', m).value || 0, tam: +$('#cTam', m).value, cor: PAL_TIPO[tipo] ? PAL_TIPO[tipo][0] : '#17E9D5', img: imgNova, at };
-      if (novo) colocarCriaturas(base, q, oc); else fazer({ k: 'tokSet', t: { id: t.id, ...base, oculto: oc, pv: Math.min(t.pv, base.pvMax) } });
+      if (novo) colocarCriaturas(base, q, oc); else fazer({ k: 'tokSet', t: { id: t.id, ...base, oculto: oc, pv: clamp((+t.pv || 0) + (base.pvMax - (+t.pvMax || 0)), 0, base.pvMax) } }); // PV atuais acompanham o novo máximo, mantendo o dano já sofrido
       fecharModal();
     };
   });
