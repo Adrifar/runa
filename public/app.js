@@ -89,6 +89,8 @@ function permitido(op, de) {
     case 'areaAdd': return op.a && op.a.dono === de;
     case 'areaDel': { const a = S.areas.find((x) => x.id === op.id); return a && a.dono === de; }
     case 'jogador': return op.id === de;
+    case 'pv': return autoDanoLigado() && S.tokens.some((x) => x.id === op.id) && op.pv >= 0;
+    case 'darItem': { const a = S.fichas[op.de]; return !!(a && a.dono === de && S.fichas[op.para]); }
     case 'porta': { const [x, y] = op.c.split(',').map(Number); return !S.nevoa.ativa || !!S.nevoa.rev[op.c] || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => S.nevoa.rev[(x + dx) + ',' + (y + dy)]); }
     default: return false;
   }
@@ -123,6 +125,9 @@ function aplicar(op) {
     case 'nome': m.nome = op.v; break;
     case 'porta': m.portas = m.portas || {}; if (op.v) m.portas[op.c] = 1; else delete m.portas[op.c]; Som.porta(op.v); break;
     case 'clima': m.clima = { ...(m.clima || {}), ...op.c }; break;
+    case 'regras': m.regras = { ...(m.regras || {}), ...op.r }; break;
+    case 'pv': { const t = m.tokens.find((x) => x.id === op.id); if (!t) break; const ant = t.pv; if (t.fichaId && m.fichas[t.fichaId]) m.fichas[t.fichaId].pv = op.pv; t.pv = op.pv; reagirPV(t, ant); break; }
+    case 'darItem': { if (m.fichas[op.de]) m.fichas[op.de].sacola = op.sa; if (m.fichas[op.para]) m.fichas[op.para].sacola = op.sb; break; }
   }
 }
 function tipoSom(t) { return t.pj ? 'humanoide' : t.tipo || 'humanoide'; }
@@ -233,6 +238,8 @@ function receber(msg) {
 }
 function aplicarRemoto(op, de) { aplicar(op); avisarOp(op, de); atualizarTudo(op.k); }
 function avisarOp(op, de) {
+  if (op.k === 'ficha' && op.novoItem && de !== eu.id && op.f.dono === eu.id) toast(`${op.novoItem} entrou na sacola de ${op.f.nome}.`);
+  if (op.k === 'darItem' && de !== eu.id && S.fichas[op.para] && S.fichas[op.para].dono === eu.id) toast(`${op.nome} entrou na sacola de ${S.fichas[op.para].nome}.`);
   if (op.k === 'roll' && de !== eu.id) { const e = op.e; toast(`${e.quem}: ${e.rotulo ? e.rotulo + ' · ' : ''}${e.total}`); }
 }
 function marcarConexao() {
@@ -443,7 +450,7 @@ function ligarMapa() {
     if (regua) { if (distPes(regua.a, regua.b) > 0) mandarEfemero({ tipo: 'regua', a: regua.a, b: regua.b, cor: corMinha() }); regua = null; pedirDesenho(); return; }
     if (pincelVivo) { const s_ = pincelVivo.pts; pincelVivo = null; if (s_.length) fazer({ k: 'vivoAdd', s: s_ }); pedirDesenho(); return; }
     if (pincel) { const cells = [...pincel.cells]; const on = pincel.on; pincel = null; if (cells.length) fazer({ k: 'nevoa', cells, on }); return; }
-    if (areaTmp) { const a = areaTmp; areaTmp = null; fazer({ k: 'areaAdd', a }); if (opc.magia) { const mg = opc.magia; opc.magia = null; mg.rolarDano(); if (mg.m.cd) toast(`${mg.m.n}: teste de ${NOME_ATR[mg.m.cd[0]]} CD ${mg.cj.cd} para quem está na área`); ferramenta = 'mover'; montarFerramentas(); } return; }
+    if (areaTmp) { const a = areaTmp; areaTmp = null; fazer({ k: 'areaAdd', a }); if (opc.magia) { const mg = opc.magia; opc.magia = null; setTimeout(() => mg.resolver(a), 350); ferramenta = 'mover'; montarFerramentas(); } return; }
     if (arrasto && arrasto.tok && arrasto.moveu) {
       const t = arrasto.tok, tam = t.tam || 1; let x = Math.floor(arrasto.wx / CS - (tam - 1) / 2), y = Math.floor(arrasto.wy / CS - (tam - 1) / 2);
       x = clamp(x, 0, S.mapa.cols - tam); y = clamp(y, 0, S.mapa.rows - tam);
@@ -635,14 +642,17 @@ function mostrarTokInfo() {
   const podeEditarPV = ehMestre() || t.dono === eu.id;
   if (podeEditarPV && t.pvMax) h += `<div class="linha2"><button class="btn peq x" data-pv="-5">−5</button><button class="btn peq x" data-pv="-1">−1</button><button class="btn peq" data-pv="1">+1</button><button class="btn peq" data-pv="5">+5</button></div>`;
   if (ehMestre() && b && b.at.length) h += `<div class="ataques">${b.at.map((a, i) => `<button class="atq" data-at="${i}"><b>${esc(a[0])}</b><span>${sinal(a[1])} · ${esc(a[2])}</span></button>`).join('')}</div>`;
-  const fT = fichaDoToken(t); if (fT && podeMover(t) && (fT.magias || []).length) h += `<div class="fxs-t">Magias</div><div class="mg-fic-l ti">${(fT.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l).map((m) => `<button class="mgb" data-tmg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>`;
+  const fT = fichaDoToken(t); const armas = fT && podeMover(t) ? (fT.sacola || []).filter((x) => x.c === 'arma' && x.dano) : [];
+  if (armas.length) h += `<div class="fxs-t">Armas</div><div class="ataques">${armas.map((it) => { const a = ataqueArma(fT, it); return `<button class="atq" data-arma="${it.id}"><b>${esc(it.n)}${(it.qtd || 1) > 1 ? ' ×' + it.qtd : ''}</b><span>${sinal(a.atq)} · ${esc(a.dano)} ${esc(it.td || '')}</span></button>`; }).join('')}</div>`;
+  if (fT && podeMover(t) && (fT.magias || []).length) h += `<div class="fxs-t">Magias</div><div class="mg-fic-l ti">${(fT.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l).map((m) => `<button class="mgb" data-tmg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>`;
   if (podeMover(t)) h += `<div class="fxs-t">Atacar ou lançar efeito</div><div class="fxs">${FX_LISTA.map(([k, n]) => `<button class="fxb fx-${k}" data-fx="${k}" title="${n}">${svgFx(k)}<span>${n}</span></button>`).join('')}</div>`;
   if (t.fichaId) h += `<button class="btn peq" id="tiFicha">Abrir ficha</button>`;
   else if (ehMestre()) h += `<div class="linha2"><button class="btn peq" id="tiEd">Editar</button><button class="btn peq x" id="tiDel">Remover</button></div>`;
   box.innerHTML = h; box.classList.remove('oculto'); posicionarTokInfo(box); arrastavel(box);
   $('#tiX').onclick = () => selecionarToken(null);
   $$('[data-pv]', box).forEach((bt) => (bt.onclick = () => ajustarPV(t, +bt.dataset.pv)));
-  $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = b.at[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); rolar(`1d20${sinal(a[1])}`, { rotulo: `${t.nome} · ${a[0]} → ${alvo.nome} (ataque)` }); const d = (a[2].match(/\d+d\d+(?:\s*[+-]\s*\d+)?/g) || []).map((x) => x.replace(/\s/g, '')).join('+'); if (d) setTimeout(() => rolar(d, { rotulo: `${t.nome} · ${a[0]} (dano)`, semAnim: true }), 250); }); }));
+  $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = b.at[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); const d = (a[2].match(/\d+d\d+(?:\s*[+-]\s*\d+)?/g) || []).map((x) => x.replace(/\s/g, '')).join('+'); resolverAtaque(`${t.nome} · ${a[0]}`, alvo, a[1], d); }); }));
+  $$('[data-arma]', box).forEach((bt) => (bt.onclick = () => { const fA = fichaDoToken(t); const it = fA && (fA.sacola || []).find((x) => x.id === bt.dataset.arma); if (it) atacarComArma(t, fA, it); }));
   $$('[data-fx]', box).forEach((bt) => (bt.onclick = () => pedirAlvo(t, bt.dataset.fx, bt.title)));
   $$('[data-tmg]', box).forEach((bt) => (bt.onclick = () => { const m = magiaPor(bt.dataset.tmg); lancarMagia(m, m.l, t); }));
   if ($('#tiFicha')) $('#tiFicha').onclick = () => { abrirAba('fichas'); fichaAberta = t.fichaId; renderAba(); };
@@ -652,6 +662,162 @@ function mostrarTokInfo() {
 function ajustarPV(t, d) {
   if (t.fichaId) { const f = { ...S.fichas[t.fichaId] }; f.pv = clamp((+f.pv || 0) + d, 0, +f.pvMax || 999); fazer({ k: 'ficha', f }); }
   else fazer({ k: 'tokSet', t: { id: t.id, pv: clamp((+t.pv || 0) + d, 0, +t.pvMax || 999) } });
+}
+/* ===================== dano automático ===================== */
+function autoDanoLigado() { return !S || !S.regras || S.regras.autoDano !== false; }
+function pbDe(f) { return 2 + Math.floor((Math.max(1, +f.nivel || 1) - 1) / 4); }
+function caDe(t) { const f = t.fichaId && S.fichas[t.fichaId]; return +(f ? f.ca : t.ca) || 10; }
+function dobrarDados(e) { return e.replace(/(\d+)d(\d+)/g, (_, n, f) => `${2 * +n}d${f}`); }
+// muda os PV e devolve a mudança real (negativa = dano)
+function mudarPV(alvo, d) {
+  const t = S.tokens.find((x) => x.id === alvo.id); if (!t || !d) return 0;
+  const f = t.fichaId && S.fichas[t.fichaId]; const atual = f ? +f.pv || 0 : +t.pv || 0; const max = f ? +f.pvMax || 999 : +t.pvMax || 999;
+  const novo = clamp(atual + d, 0, max); if (novo === atual) return 0;
+  if (f && (ehMestre() || f.dono === eu.id)) fazer({ k: 'ficha', f: { ...f, pv: novo } }); else fazer({ k: 'pv', id: t.id, pv: novo });
+  return novo - atual;
+}
+let cartaoT;
+function cartaoResultado(titulo, linhas, desfazer) {
+  let el = $('#resultado'); if (!el) { $('#palco').insertAdjacentHTML('beforeend', '<div id="resultado" class="oculto" role="status"></div>'); el = $('#resultado'); }
+  el.innerHTML = `<div class="rs-t">${esc(titulo)}</div>${linhas.map((l) => `<div class="rs-l ${l.cls || ''}"><span>${esc(l.n)}</span><b>${esc(l.v)}</b></div>`).join('')}<div class="rs-b">${desfazer ? '<button class="btn peq" id="rsDesf">Desfazer</button>' : ''}<button class="btn peq" id="rsOk">OK</button></div>`;
+  el.classList.remove('oculto'); clearTimeout(cartaoT); cartaoT = setTimeout(() => el.classList.add('oculto'), 9000);
+  if (desfazer) $('#rsDesf').onclick = () => { desfazer(); el.classList.add('oculto'); toast('Desfeito.'); };
+  $('#rsOk').onclick = () => el.classList.add('oculto');
+}
+// ataque contra a CA do alvo; com o dano automático, desconta os PV
+function resolverAtaque(rot, alvo, atq, danoExpr) {
+  const auto = autoDanoLigado();
+  const r = rolar(`1d20${sinal(atq)}`, { rotulo: `${rot} → ${alvo.nome} (ataque)`, silencioso: auto }); if (!r) return;
+  if (!auto) { if (danoExpr) setTimeout(() => rolar(danoExpr, { rotulo: `${rot} (dano)`, semAnim: true }), 250); return; }
+  const ca = caDe(alvo); const crit = r.nat === 20; const acertou = crit || (r.nat !== 1 && r.total >= ca); const verCA = ehMestre() || alvo.pj;
+  if (!acertou) { setTimeout(() => cartaoResultado(rot, [{ n: alvo.nome, v: r.nat === 1 ? 'Errou (1 natural)' : `Errou: ${r.total}${verCA ? ' contra CA ' + ca : ''}`, cls: 'erro' }]), 300); return; }
+  if (!danoExpr) { setTimeout(() => cartaoResultado(rot, [{ n: alvo.nome, v: `Acertou: ${r.total}`, cls: 'dano' }]), 300); return; }
+  setTimeout(() => {
+    const d = rolar(crit ? dobrarDados(danoExpr) : danoExpr, { rotulo: `${rot} → ${alvo.nome} (dano${crit ? ' crítico' : ''})`, semAnim: true, silencioso: true }); if (!d) return;
+    const real = mudarPV(alvo, -Math.max(0, d.total));
+    cartaoResultado(crit ? `${rot} · crítico!` : rot, [{ n: alvo.nome, v: `Acertou (${r.total}) · −${Math.max(0, d.total)} PV`, cls: 'dano' }], real ? () => mudarPV(alvo, -real) : null);
+  }, 250);
+}
+const IDX_ATR = { for: 0, des: 1, con: 2, int: 3, sab: 4, car: 5 };
+function modTR(t, a) {
+  const f = t.fichaId && S.fichas[t.fichaId]; if (f) return mod(f.atr[a]) + (f.salv && f.salv[a] ? pbDe(f) : 0);
+  const b = t.ref && BESTIARIO.find((x) => x.i === t.ref); return b && b.atr ? mod(b.atr[IDX_ATR[a]]) : 0;
+}
+// teste de resistência: rola para cada alvo e aplica dano cheio, metade ou nenhum
+function resolverTR(rot, alvos, m, cd, danoExpr) {
+  const atr = m.cd[0]; const metade = m.cd[1] === 'metade';
+  if (!autoDanoLigado()) { toast(`${alvos.length === 1 ? alvos[0].nome + ': teste' : 'Teste'} de ${NOME_ATR[atr]} CD ${cd}${danoExpr ? (metade ? ' · metade do dano se passar' : ' · sem dano se passar') : ''}`); if (danoExpr) setTimeout(() => rolar(danoExpr, { rotulo: `${rot} · dano`, semAnim: true }), 260); else Som.magia(); return; }
+  if (!alvos.length) { toast('Ninguém ficou dentro da área.'); return; }
+  const d = danoExpr ? rolar(danoExpr, { rotulo: `${rot} · dano`, semAnim: true, silencioso: true }) : null; const total = d ? Math.max(0, d.total) : 0; if (!d) Som.magia();
+  const linhas = [], mud = [];
+  alvos.forEach((a) => {
+    const r = rolar(`1d20${sinal(modTR(a, atr))}`, { rotulo: `${a.nome} · TR de ${NOME_ATR[atr]} (CD ${cd})`, semAnim: true, silencioso: true });
+    const passou = !!r && r.total >= cd; const dano = !total ? 0 : passou ? (metade ? Math.floor(total / 2) : 0) : total;
+    const real = dano ? mudarPV(a, -dano) : 0; if (real) mud.push([a, real]);
+    linhas.push({ n: a.nome, v: `${passou ? 'Passou' : 'Falhou'} (${r ? r.total : '?'})${total ? ` · −${dano} PV` : ''}`, cls: passou ? 'erro' : 'dano' });
+  });
+  cartaoResultado(`${rot} · ${NOME_ATR[atr]} CD ${cd}${total ? ` · ${total} de dano` : ''}`, linhas, mud.length ? () => mud.forEach(([a, r]) => mudarPV(a, -r)) : null);
+}
+function curarAlvo(rot, alvo, expr) {
+  const r = rolar(expr, { rotulo: `${rot} · cura`, silencioso: autoDanoLigado() }); if (!r || !autoDanoLigado()) return;
+  const real = mudarPV(alvo, Math.max(0, r.total));
+  cartaoResultado(rot, [{ n: alvo.nome, v: `+${real} PV`, cls: 'cura' }], real ? () => mudarPV(alvo, -real) : null);
+}
+function tokensNaArea(a, semId) {
+  const R = (a.pes / 5) * CS;
+  return S.tokens.filter((t) => {
+    if (t.id === semId && (a.tipo === 'cone' || a.tipo === 'linha')) return false; if (!ehMestre() && !tokenVisivel(t)) return false;
+    const [cx, cy] = centroTok(t); const r0 = (t.tam || 1) * CS * 0.35; const dx = cx - a.x, dy = cy - a.y;
+    if (a.tipo === 'circulo') return Math.hypot(dx, dy) <= R + r0;
+    if (a.tipo === 'cubo') return Math.abs(dx) <= R / 2 + r0 && Math.abs(dy) <= R / 2 + r0;
+    const ang = Math.atan2(a.dy, a.dx); const c = Math.cos(ang), s_ = Math.sin(ang); const ao = dx * c + dy * s_, lat = -dx * s_ + dy * c;
+    if (a.tipo === 'linha') return ao >= -r0 && ao <= R + r0 && Math.abs(lat) <= CS / 2 + r0;
+    if (a.tipo === 'cone') return ao > 0 && ao <= R + r0 && Math.abs(lat) <= ao * 0.5 + r0;
+    return false;
+  });
+}
+/* ===================== sacola ===================== */
+function ataqueArma(f, it) {
+  const fo = mod(f.atr.for), de = mod(f.atr.des); const p = it.p || [];
+  const m_ = p.includes('distancia') ? de : p.includes('acuidade') ? Math.max(fo, de) : fo; const b = +it.bonus || 0;
+  return { atq: pbDe(f) + m_ + b, dano: `${it.dano}${m_ + b ? sinal(m_ + b) : ''}` };
+}
+function gastarItem(fid, iid, n = 1) {
+  const a = S.fichas[fid]; if (!a) return; const sac = (a.sacola || []).map((x) => ({ ...x })); const i = sac.findIndex((x) => x.id === iid); if (i < 0) return;
+  if ((sac[i].qtd || 1) > n) sac[i].qtd = (sac[i].qtd || 1) - n; else sac.splice(i, 1);
+  fazer({ k: 'ficha', f: { ...a, sacola: sac } });
+}
+function atacarComArma(t, f, it) {
+  if (window.innerWidth <= 900) $('#painel').classList.add('fechado');
+  pedirAlvo(t, fxDeAtaque(it.n, `${it.dano} ${it.td || ''}`), it.n, (alvo) => { const a = ataqueArma(f, it); resolverAtaque(`${t.nome} · ${it.n}`, alvo, a.atq, a.dano); if (it.gasta) gastarItem(f.id, it.id); });
+}
+function addItem(fid, base, qtd = 1) {
+  const a = S.fichas[fid]; if (!a) return; const sac = (a.sacola || []).map((x) => ({ ...x }));
+  const ig = base.k && sac.find((x) => x.k === base.k);
+  if (ig) ig.qtd = (ig.qtd || 1) + qtd; else sac.push({ ...base, id: uid(), qtd });
+  fazer({ k: 'ficha', f: { ...a, sacola: sac }, novoItem: base.n });
+}
+function darItem(fid, iid, para) {
+  const a = S.fichas[fid], b = S.fichas[para]; if (!a || !b) return; const sa = (a.sacola || []).map((x) => ({ ...x })); const i = sa.findIndex((x) => x.id === iid); if (i < 0) return;
+  const it = sa[i]; if ((it.qtd || 1) > 1) it.qtd -= 1; else sa.splice(i, 1);
+  const sb = (b.sacola || []).map((x) => ({ ...x })); const ig = it.k && sb.find((x) => x.k === it.k);
+  if (ig) ig.qtd = (ig.qtd || 1) + 1; else sb.push({ ...it, id: uid(), qtd: 1 });
+  fazer({ k: 'darItem', de: fid, para, sa, sb, nome: it.n }); toast(`${it.n} foi para a sacola de ${b.nome}.`);
+}
+function usarItem(f, it) {
+  const t = tokenDaFicha(f);
+  if (it.cura) { if (!t) return toast('Coloque o personagem no mapa para usar o item.'); const r = rolar(it.cura, { rotulo: `${f.nome} · ${it.n}`, silencioso: true }); if (!r) return; tocarFxEm(t, 'cura'); const real = mudarPV(t, Math.max(0, r.total)); gastarItem(f.id, it.id); cartaoResultado(`${f.nome} · ${it.n}`, [{ n: f.nome, v: `+${real} PV`, cls: 'cura' }]); return; }
+  gastarItem(f.id, it.id); toast(`${f.nome} usou ${it.n}.`);
+}
+function resumoItem(f, it) {
+  if (it.c === 'arma' && it.dano) { const a = ataqueArma(f, it); return `Ataque ${sinal(a.atq)} · ${a.dano} ${it.td || ''}`; }
+  if (it.cura) return `Recupera ${it.cura} PV`;
+  return CAT_ITEM[it.c] ? CAT_ITEM[it.c].replace(/s$/, '').replace('Itens da história', 'Item da história') : '';
+}
+function sacolaHTML(f, pode) {
+  const sac = f.sacola || []; const outras = Object.values(S.fichas).filter((x) => x.id !== f.id);
+  return `<div class="sacola"><div class="sc-cab"><label>Sacola</label><span class="sc-po">Ouro <input type="number" min="0" data-c="po" value="${+f.po || 0}" ${pode ? '' : 'disabled'} aria-label="Peças de ouro"></span></div>
+    ${sac.length ? sac.map((it) => `<details class="sc-it ${it.magico ? 'mag' : ''}" data-it="${it.id}"><summary><span class="sc-ic c-${esc(it.c || 'equip')}"></span><span class="sc-n"><b>${esc(it.n)}${(it.qtd || 1) > 1 ? ` <em>×${it.qtd}</em>` : ''}</b><small>${esc(resumoItem(f, it))}</small></span></summary>
+      ${it.d ? `<p>${esc(it.d)}</p>` : ''}${pode ? `<div class="sc-a">${it.c === 'arma' && it.dano ? '<button class="btn peq t" data-sa="atk">Atacar</button>' : ''}${it.c === 'consumivel' ? `<button class="btn peq t" data-sa="usar">${it.cura ? 'Beber' : 'Usar'}</button>` : ''}${outras.length ? `<select data-sa="dar" aria-label="Dar a"><option value="">Dar a…</option>${outras.map((o) => `<option value="${o.id}">${esc(o.nome)}</option>`).join('')}</select>` : ''}<button class="btn peq x" data-sa="tirar">${(it.qtd || 1) > 1 ? 'Tirar 1' : 'Tirar'}</button></div>` : ''}</details>`).join('') : '<p class="mut">Sacola vazia.</p>'}
+    ${pode ? '<button class="btn peq" id="fItem">+ Adicionar item</button>' : ''}</div>`;
+}
+function ligarSacola(c, f, recarregar) {
+  if ($('#fItem', c)) $('#fItem', c).onclick = () => escolherItem(f.id, recarregar);
+  $$('.sc-it', c).forEach((el) => {
+    const it = () => (S.fichas[f.id].sacola || []).find((x) => x.id === el.dataset.it);
+    const bt = (k) => $(`[data-sa=${k}]`, el);
+    if (bt('atk')) bt('atk').onclick = () => { const t = tokenDaFicha(S.fichas[f.id]); if (!t) return toast('Coloque o personagem no mapa para atacar.'); atacarComArma(t, S.fichas[f.id], it()); };
+    if (bt('usar')) bt('usar').onclick = () => { usarItem(S.fichas[f.id], it()); recarregar(); };
+    if (bt('dar')) bt('dar').onchange = (e) => { if (e.target.value) { darItem(f.id, el.dataset.it, e.target.value); recarregar(); } };
+    if (bt('tirar')) bt('tirar').onclick = () => { gastarItem(f.id, el.dataset.it); recarregar(); };
+  });
+}
+function escolherItem(fid, recarregar) {
+  let cat = '', q = '';
+  const cats = Object.entries(CAT_ITEM).filter(([k]) => k !== 'historia' || ehMestre());
+  modal(`<div class="cab"><h3>Adicionar à sacola</h3><button class="btn peq" onclick="fecharModal()">✕</button></div>
+    <input id="iBusca" placeholder="Buscar item: espada, poção, corda…">
+    <div class="pilulas" id="iCats"><button data-ic="" class="on">Todos</button>${cats.map(([k, n]) => `<button data-ic="${k}">${n}</button>`).join('')}${ehMestre() ? '<button data-ic="camp">Campanha</button>' : ''}</div>
+    <div class="bl" id="iLista"></div>
+    <details class="sc-novo"><summary>Criar um item novo</summary>
+      <div class="sec"><div><label>Nome</label><input id="nN" placeholder="Ex.: Chave de ferro enferrujada"></div>
+      <div class="grade2"><div><label>Tipo</label><select id="nC">${Object.entries(CAT_ITEM).map(([k, n]) => `<option value="${k}">${n.replace(/s$/, '')}</option>`).join('')}</select></div><div><label>Quantidade</label><input id="nQ" type="number" min="1" value="1"></div></div>
+      <div class="grade3"><div><label>Dano</label><input id="nD" placeholder="1d8"></div><div><label>Tipo de dano</label><input id="nT" placeholder="cortante"></div><div><label>Cura</label><input id="nCu" placeholder="2d4+2"></div></div>
+      <div><label>Descrição</label><textarea id="nDe" placeholder="O que o item faz"></textarea></div>
+      <button class="btn p" id="nOk">Pôr na sacola</button></div></details>`, (m) => {
+    const lista = () => {
+      const qq = q.toLowerCase(); const itens = ITENS.filter((x) => (ehMestre() || !x.camp) && (!cat || (cat === 'camp' ? x.camp : x.c === cat)) && (!qq || x.n.toLowerCase().includes(qq)));
+      $('#iLista', m).innerHTML = itens.map((x) => `<button class="it" data-ik="${x.k}" style="text-align:left"><span class="sc-ic c-${x.c}"></span><span class="tx"><b>${esc(x.n)}${x.camp ? ` <em class="chip">cap. ${x.camp}</em>` : ''}</b><small>${esc(x.dano ? `${x.dano} ${x.td}` : x.cura ? `cura ${x.cura}` : x.d)}</small></span><span class="chip">+</span></button>`).join('') || '<p class="mut">Nenhum item encontrado.</p>';
+      $$('[data-ik]', m).forEach((b) => (b.onclick = () => { const x = ITENS.find((i) => i.k === b.dataset.ik); addItem(fid, x); toast(`${x.n} entrou na sacola.`); recarregar(); }));
+    };
+    $('#iBusca', m).oninput = (e) => { q = e.target.value; lista(); };
+    $$('[data-ic]', m).forEach((b) => (b.onclick = () => { cat = b.dataset.ic; $$('[data-ic]', m).forEach((x) => x.classList.toggle('on', x === b)); lista(); }));
+    $('#nOk', m).onclick = () => { const n = $('#nN', m).value.trim(); if (!n) return toast('Dê um nome ao item.'); const dano = $('#nD', m).value.trim().replace(/\s/g, ''); const cura = $('#nCu', m).value.trim().replace(/\s/g, ''); const ok = (e) => !e || /^[0-9d+\-]+$/.test(e);
+      if (!ok(dano) || !ok(cura)) return toast('Use dados no formato 1d8 ou 2d4+2.');
+      const it = { n, c: dano ? 'arma' : $('#nC', m).value, d: $('#nDe', m).value.trim() }; if (dano) { it.dano = dano; it.td = $('#nT', m).value.trim() || 'concussão'; } if (cura) { it.cura = cura; if (it.c !== 'arma') it.c = 'consumivel'; }
+      addItem(fid, it, clamp(+$('#nQ', m).value || 1, 1, 99)); fecharModal(); recarregar(); };
+    lista();
+  });
 }
 const TIPOS = ['fera', 'humanoide', 'dragão', 'monstruosidade', 'corruptor', 'morto-vivo', 'elemental', 'gigante', 'enxame', 'constructo', 'planta', 'fada', 'celestial', 'aberração', 'gosma'];
 function colocarCriaturas(base, q, oculto) {
@@ -798,6 +964,7 @@ function abaMesa(c) {
   else h += `<div class="lista">${jog.length ? jog.map(([id, j]) => `<div class="it"><div class="tx"><b>${esc(j.nome || 'Jogador')}</b><small>${Object.values(S.fichas).filter((f) => f.dono === id).map((f) => esc(f.nome)).join(', ') || 'sem ficha'}</small></div></div>`).join('') : '<p class="mut">Ninguém entrou ainda. Envie o código <b>' + esc(MESA.codigo) + '</b> aos jogadores.</p>'}</div>`;
   if (!MESA.solo) h += `<p class="aviso">${rede.modo === 'online' ? 'Mesa ao vivo: as mudanças chegam na hora para todos.' : 'Modo local: a sincronização funciona entre abas deste navegador. Na versão publicada, a mesa fica ao vivo pela internet.'}</p>`;
   if (ehMestre() && S.mapa.tipo !== 'vazio') { const cl = S.clima || {}; h += `<div class="cab"><h3>Clima e luz</h3></div><div class="card"><div class="pilulas">${[['noite', 'Noite'], ['chuva', 'Chuva'], ['neblina', 'Neblina']].map(([k, n]) => `<button data-cl="${k}" class="${cl[k] ? 'on' : ''}">${n}</button>`).join('')}</div><p class="mut" style="margin:10px 0 0">Todos na mesa veem o clima. Portas: toque numa porta com a ferramenta de mover para abrir ou fechar; fechadas, elas bloqueiam os jogadores.</p></div>`; }
+  if (ehMestre()) h += `<div class="cab"><h3>Regras</h3></div><div class="card"><label class="ck-l"><input type="checkbox" id="rgDano" ${autoDanoLigado() ? 'checked' : ''}> Dano automático</label><p class="mut">Ataques comparam com a CA e descontam os PV, magias rolam os testes de resistência e curas somam nos PV. Desligado, o Runa só rola os dados e o mestre ajusta os PV à mão.</p></div>`;
   if (ehMestre()) h += `<div class="cab"><h3>Mesa</h3></div><div class="card sec"><div><label>Nome da mesa</label><input id="mNome" value="${esc(S.nome)}"></div><div class="linha2"><button class="btn" id="mExp">Exportar mesa</button><button class="btn" id="mImp">Importar</button></div></div>`;
   h += `</div>`; c.innerHTML = h;
   $$('[data-pronto]', c).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto)));
@@ -810,6 +977,7 @@ function abaMesa(c) {
   ['mCols', 'mRows'].forEach((id) => { if ($('#' + id, c)) $('#' + id, c).onchange = () => fazer({ k: 'mapa', m: { tipo: 'branco', cols: clamp(+$('#mCols', c).value || 30, 5, 120), rows: clamp(+$('#mRows', c).value || 20, 5, 120) } }); });
   if ($('#mConv', c)) $('#mConv', c).onclick = copiarConvite;
   $$('[data-cl]', c).forEach((b) => (b.onclick = () => { const k = b.dataset.cl; fazer({ k: 'clima', c: { [k]: !(S.clima || {})[k] } }); renderAba(); }));
+  if ($('#rgDano', c)) $('#rgDano', c).onchange = (e) => { fazer({ k: 'regras', r: { autoDano: e.target.checked } }); toast(e.target.checked ? 'Dano automático ligado.' : 'Dano automático desligado: ajuste os PV à mão.'); };
   if ($('#mNome', c)) $('#mNome', c).onchange = (e) => fazer({ k: 'nome', v: e.target.value.trim() || S.nome });
   if ($('#mExp', c)) $('#mExp', c).onclick = exportarMesa;
   if ($('#mImp', c)) $('#mImp', c).onclick = importarMesa;
@@ -826,7 +994,7 @@ let fichaAberta = null;
 function novaFicha() {
   if (!ehMestre() && !sincronizado) return toast('Aguarde a conexão com a mesa do mestre.');
   const meus = Object.values(S.fichas).filter((f) => f.dono === eu.id).length;
-  const f = { id: uid(), dono: eu.id, nome: ehMestre() && !MESA.solo ? 'Aliado' : (eu.nome || 'Herói') + (meus ? ' ' + (meus + 1) : ''), classe: 'Guerreiro', raca: 'Humano', nivel: 1, pv: 10, pvMax: 10, ca: 14, desloc: 30, atr: { for: 14, des: 12, con: 13, int: 10, sab: 11, car: 10 }, prof: {}, salv: {}, conds: [], cor: PAL_CLASSE['Guerreiro'][0], img: null, notas: '' };
+  const f = { id: uid(), dono: eu.id, nome: ehMestre() && !MESA.solo ? 'Aliado' : (eu.nome || 'Herói') + (meus ? ' ' + (meus + 1) : ''), classe: 'Guerreiro', raca: 'Humano', nivel: 1, pv: 10, pvMax: 10, ca: 14, desloc: 30, atr: { for: 14, des: 12, con: 13, int: 10, sab: 11, car: 10 }, prof: {}, salv: {}, conds: [], cor: PAL_CLASSE['Guerreiro'][0], img: null, notas: '', po: 10, sacola: [{ ...ITENS.find((x) => x.k === 'espadalonga'), id: uid(), qtd: 1 }, { ...ITENS.find((x) => x.k === 'pocao'), id: uid(), qtd: 1 }, { ...ITENS.find((x) => x.k === 'corda'), id: uid(), qtd: 1 }] };
   fazer({ k: 'ficha', f }); fichaAberta = f.id; renderAba();
 }
 function abaFichas(c) {
@@ -856,7 +1024,8 @@ function fichaEditor(c, f) {
     <div><label>Perícias</label><div class="peric">${PERICIAS.map(([n, a]) => { const b = mod(f.atr[a]) + (f.prof[n] ? pb : 0); return `<div><input type="checkbox" data-p="${esc(n)}" ${f.prof[n] ? 'checked' : ''} ${dis}><span>${n} <em>${a.toUpperCase()}</em></span><button data-rp="${esc(n)}">${sinal(b)}</button></div>`; }).join('')}</div></div>
     <div><label>Condições</label><div class="conds">${CONDICOES.map((n) => `<button data-cd="${n}" class="${f.conds.includes(n) ? 'on' : ''}" ${dis}>${n}</button>`).join('')}</div></div>
     ${(() => { const cj = conjurador(f); const ms = (f.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l || a.n.localeCompare(b.n)); return `<div><label>Magias · CD ${cj.cd} · ataque ${sinal(cj.atq)} (${NOME_ATR[cj.at]})</label>${ms.length ? `<div class="mg-fic-l">${ms.map((m) => `<button class="mgb" data-mg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>` : '<p class="mut">Nenhuma magia ainda.</p>'}<button class="btn peq" id="fGrim">Abrir o grimório</button></div>`; })()}
-    <div><label>Equipamento e anotações</label><textarea data-c="notas" ${dis}>${esc(f.notas)}</textarea></div>
+    ${sacolaHTML(f, pode)}
+    <div><label>Anotações</label><textarea data-c="notas" ${dis}>${esc(f.notas)}</textarea></div>
     <button class="btn t" id="fIni">Rolar iniciativa (${sinal(mod(f.atr.des))})</button>
   </div>`;
   const salvarF = (imediato) => { clearTimeout(fichaT); const go = () => fazer({ k: 'ficha', f: { ...S.fichas[f.id] } }); if (imediato) go(); else fichaT = setTimeout(go, 350); };
@@ -877,6 +1046,7 @@ function fichaEditor(c, f) {
   $$('[data-rola]', c).forEach((b) => (b.onclick = () => rolar(`1d20${sinal(mod(atual().atr[b.dataset.rola]))}`, { rotulo: `${f.nome} · teste de ${ATRS.find((x) => x[0] === b.dataset.rola)[2]}` })));
   $$('[data-rs]', c).forEach((b) => (b.onclick = () => { const k = b.dataset.rs; const v = mod(atual().atr[k]) + (atual().salv[k] ? pb : 0); rolar(`1d20${sinal(v)}`, { rotulo: `${f.nome} · salvaguarda de ${ATRS.find((x) => x[0] === k)[2]}` }); }));
   $$('[data-rp]', c).forEach((b) => (b.onclick = () => { const n = b.dataset.rp; const a = PERICIAS.find((x) => x[0] === n)[1]; const v = mod(atual().atr[a]) + (atual().prof[n] ? pb : 0); rolar(`1d20${sinal(v)}`, { rotulo: `${f.nome} · ${n}` }); }));
+  ligarSacola(c, f, () => fichaEditor(c, atual()));
   $('#fIni', c).onclick = () => { const e = rolar(`1d20${sinal(mod(atual().atr.des))}`, { rotulo: `${f.nome} · iniciativa` }); if (e) entrarIniciativa(f.nome, e.total, 't_' + f.id); };
 }
 /* --- Iniciativa --- */
@@ -932,7 +1102,7 @@ function rolar(expr, o = {}) {
   if (!o.semAnim) Dados3D.mostrar(vistos, nat === 20 ? 'crit' : nat === 1 ? 'falha' : null);
   if (e.priv) { logPrivado.unshift(e); toast(`Rolagem secreta: ${total}`); if (aba === 'dados') renderAba(); }
   else fazer({ k: 'roll', e });
-  if (aba !== 'dados') toast(`${e.rotulo ? e.rotulo + ': ' : ''}${total}${nat === 20 ? ' · 20 natural!' : nat === 1 ? ' · 1 natural' : ''}`);
+  if (aba !== 'dados' && !o.silencioso) toast(`${e.rotulo ? e.rotulo + ': ' : ''}${total}${nat === 20 ? ' · 20 natural!' : nat === 1 ? ' · 1 natural' : ''}`);
   return e;
 }
 function abaDados(c) {
@@ -1052,12 +1222,12 @@ function lancarMagia(m, circ, tokForcado) {
   const rolarDano = () => { if (dano) setTimeout(() => rolar(dano, { rotulo: `${rotulo} · dano${m.dt ? ' ' + m.dt : ''}`, semAnim: true }), 260); };
   if (window.innerWidth <= 900) $('#painel').classList.add('fechado');
   if (m.area && m.area[0] && !m.atk && (m.cd || dano)) {
-    ferramenta = 'area'; opc.areaTipo = m.area[0]; opc.areaPes = m.area[1]; opc.areaCor = COR_DANO[m.dt] || '#9B6BFF'; opc.magia = { m, rolarDano, rotulo, cj }; montarFerramentas(); montarOpcoes();
+    ferramenta = 'area'; opc.areaTipo = m.area[0]; opc.areaPes = m.area[1]; opc.areaCor = COR_DANO[m.dt] || '#9B6BFF'; opc.magia = { m, rolarDano, rotulo, cj, resolver: (a) => { const alvos = tokensNaArea(a, t.id); if (m.cd) resolverTR(rotulo, alvos, m, cj.cd, dano); else rolarDano(); } }; montarFerramentas(); montarOpcoes();
     toast(`${m.n}: arraste no mapa para posicionar a área${m.cd ? ` · TR de ${NOME_ATR[m.cd[0]]} CD ${cj.cd}` : ''}`); return;
   }
-  if (cura) return pedirAlvo(t, 'cura', m.n, () => setTimeout(() => rolar(cura, { rotulo: `${rotulo} · cura` }), 300));
-  if (m.atk) return pedirAlvo(t, fx, m.n, (alvo) => { rolar(`1d20${sinal(cj.atq)}`, { rotulo: `${rotulo} → ${alvo.nome} (ataque mágico)` }); rolarDano(); });
-  if (m.cd) return pedirAlvo(t, fx, m.n, (alvo) => { toast(`${alvo.nome}: teste de ${NOME_ATR[m.cd[0]]} CD ${cj.cd}${dano ? (m.cd[1] === 'metade' ? ' · metade do dano se passar' : ' · sem dano se passar') : ''}`); if (dano) rolarDano(); else Som.magia(); });
+  if (cura) return pedirAlvo(t, 'cura', m.n, (alvo) => setTimeout(() => curarAlvo(rotulo, alvo, cura), 300));
+  if (m.atk) return pedirAlvo(t, fx, m.n, (alvo) => resolverAtaque(rotulo, alvo, cj.atq, dano));
+  if (m.cd) return pedirAlvo(t, fx, m.n, (alvo) => resolverTR(rotulo, [alvo], m, cj.cd, dano));
   if (m.a === 'Pessoal') { tocarFxEm(t, fx === 'luz' ? 'luz' : fx); toast(`${quem} conjurou ${m.n}.`); return; }
   pedirAlvo(t, fx, m.n, (alvo) => toast(`${quem} conjurou ${m.n} em ${alvo.nome}.`));
 }
