@@ -69,8 +69,27 @@ const Som = (() => {
     if (tipo === 'raio') return estalo(); if (tipo === 'cura' || tipo === 'luz') return brilho(); if (tipo === 'gelo') return (brilho(), zunido(0.4, 3000, 1200));
     if (tipo === 'impacto') return zunido(0.18, 300, 900); return magia();
   }
+  // tema de abertura: um tambor grave, um sino a cada letra de RUNA e um acorde que fica no ar
+  function tema(atraso = 0, letras = true) {
+    const a = ctx(); if (!a) return false; const t0 = a.currentTime + 0.05;
+    const eco = a.createDelay(1); eco.delayTime.value = 0.27; const fb = a.createGain(); fb.gain.value = 0.38; const ef = a.createBiquadFilter(); ef.type = 'lowpass'; ef.frequency.value = 2600;
+    eco.connect(ef).connect(fb).connect(eco); const saida = a.createGain(); saida.gain.value = 0.9; saida.connect(mestre); ef.connect(saida); const sec = a.createGain(); sec.gain.value = 1; sec.connect(saida); sec.connect(eco);
+    const tb = t0 + Math.max(0, atraso - 0.15);
+    const o = a.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(70, tb); o.frequency.exponentialRampToValueAtTime(38, tb + 1.6); const og = a.createGain(); env(a, og, tb, 0.02, 0.7, 2.2); o.connect(og).connect(saida); o.start(tb); o.stop(tb + 2.4);
+    const n = ruido(a, 2); const nf = a.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.setValueAtTime(900, tb); nf.frequency.exponentialRampToValueAtTime(80, tb + 1.5); const ng = a.createGain(); env(a, ng, tb, 0.01, 0.28, 1.6); n.connect(nf).connect(ng).connect(saida); n.start(tb); n.stop(tb + 2);
+    const sino = (fr, t, vol) => { [[1, 'sine', 1], [2.01, 'sine', 0.35], [3.98, 'triangle', 0.12]].forEach(([k, tp, v]) => { const os = a.createOscillator(); os.type = tp; os.frequency.value = fr * k; const g = a.createGain(); env(a, g, t, 0.008, vol * v, k === 1 ? 2.8 : 1.2); os.connect(g).connect(sec); os.start(t); os.stop(t + 3); }); };
+    const notas = [293.66, 440, 587.33, 739.99];
+    notas.forEach((fr, i) => sino(fr, t0 + atraso + (letras ? 0.9 + i * 0.16 + 0.22 : i * 0.12), 0.16));
+    const tc = t0 + atraso + (letras ? 0.9 + 3 * 0.16 + 0.75 : 0.8); const pg = a.createGain(); pg.gain.setValueAtTime(0.0001, tc); pg.gain.exponentialRampToValueAtTime(0.12, tc + 0.5); pg.gain.exponentialRampToValueAtTime(0.0001, tc + 4.2);
+    const pf = a.createBiquadFilter(); pf.type = 'lowpass'; pf.frequency.setValueAtTime(500, tc); pf.frequency.exponentialRampToValueAtTime(2200, tc + 1.2); pf.connect(pg).connect(saida);
+    [146.83, 293.66, 369.99, 440, 587.33].forEach((fr, i) => { const os = a.createOscillator(); os.type = i % 2 ? 'triangle' : 'sawtooth'; os.frequency.value = fr; os.detune.value = (i - 2) * 5; const g = a.createGain(); g.gain.value = i === 0 ? 0.5 : 0.22; os.connect(g).connect(pf); os.start(tc); os.stop(tc + 4.4); });
+    for (let i = 0; i < 6; i++) sino([1174.66, 1479.98, 1760, 2349.32][i % 4], tc + 0.15 + i * 0.11, 0.05);
+    setTimeout(() => { try { saida.disconnect(); } catch {} }, (atraso + 9) * 1000);
+    return true;
+  }
+  function pronto() { return !!ac && ac.state === 'running'; }
   return {
-    fx, porta, magia, clack, brilho, grave, criatura, ambiente, impacto,
+    fx, porta, magia, clack, brilho, grave, criatura, ambiente, impacto, tema, pronto,
     get mudo() { return mudo; },
     alternar() { mudo = !mudo; try { localStorage.setItem('runa_mudo', mudo ? '1' : '0'); } catch {} if (mudo && ac) ac.suspend().catch(() => {}); return mudo; },
     destravar() { ctx(); },

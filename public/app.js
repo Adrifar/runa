@@ -238,8 +238,8 @@ function receber(msg) {
 }
 function aplicarRemoto(op, de) { aplicar(op); avisarOp(op, de); atualizarTudo(op.k); }
 function avisarOp(op, de) {
-  if (op.k === 'ficha' && op.novoItem && de !== eu.id && op.f.dono === eu.id) toast(`${op.novoItem} entrou na sacola de ${op.f.nome}.`);
-  if (op.k === 'darItem' && de !== eu.id && S.fichas[op.para] && S.fichas[op.para].dono === eu.id) toast(`${op.nome} entrou na sacola de ${S.fichas[op.para].nome}.`);
+  if (op.k === 'ficha' && op.novoItem && de !== eu.id && op.f.dono === eu.id) toast(`${op.novoItem} entrou no inventário de ${op.f.nome}.`);
+  if (op.k === 'darItem' && de !== eu.id && S.fichas[op.para] && S.fichas[op.para].dono === eu.id) toast(`${op.nome} entrou no inventário de ${S.fichas[op.para].nome}.`);
   if (op.k === 'roll' && de !== eu.id) { const e = op.e; toast(`${e.quem}: ${e.rotulo ? e.rotulo + ' · ' : ''}${e.total}`); }
 }
 function marcarConexao() {
@@ -762,7 +762,7 @@ function darItem(fid, iid, para) {
   const it = sa[i]; if ((it.qtd || 1) > 1) it.qtd -= 1; else sa.splice(i, 1);
   const sb = (b.sacola || []).map((x) => ({ ...x })); const ig = it.k && sb.find((x) => x.k === it.k);
   if (ig) ig.qtd = (ig.qtd || 1) + 1; else sb.push({ ...it, id: uid(), qtd: 1 });
-  fazer({ k: 'darItem', de: fid, para, sa, sb, nome: it.n }); toast(`${it.n} foi para a sacola de ${b.nome}.`);
+  fazer({ k: 'darItem', de: fid, para, sa, sb, nome: it.n }); toast(`${it.n} foi para o inventário de ${b.nome}.`);
 }
 function usarItem(f, it) {
   const t = tokenDaFicha(f);
@@ -776,9 +776,9 @@ function resumoItem(f, it) {
 }
 function sacolaHTML(f, pode) {
   const sac = f.sacola || []; const outras = Object.values(S.fichas).filter((x) => x.id !== f.id);
-  return `<div class="sacola"><div class="sc-cab"><label>Sacola</label><span class="sc-po">Ouro <input type="number" min="0" data-c="po" value="${+f.po || 0}" ${pode ? '' : 'disabled'} aria-label="Peças de ouro"></span></div>
+  return `<div class="sacola"><div class="sc-cab"><label>Inventário</label><span class="sc-po">Ouro <input type="number" min="0" data-c="po" value="${+f.po || 0}" ${pode ? '' : 'disabled'} aria-label="Peças de ouro"></span></div>
     ${sac.length ? sac.map((it) => `<details class="sc-it ${it.magico ? 'mag' : ''}" data-it="${it.id}"><summary><span class="sc-ic c-${esc(it.c || 'equip')}"></span><span class="sc-n"><b>${esc(it.n)}${(it.qtd || 1) > 1 ? ` <em>×${it.qtd}</em>` : ''}</b><small>${esc(resumoItem(f, it))}</small></span></summary>
-      ${it.d ? `<p>${esc(it.d)}</p>` : ''}${pode ? `<div class="sc-a">${it.c === 'arma' && it.dano ? '<button class="btn peq t" data-sa="atk">Atacar</button>' : ''}${it.c === 'consumivel' ? `<button class="btn peq t" data-sa="usar">${it.cura ? 'Beber' : 'Usar'}</button>` : ''}${outras.length ? `<select data-sa="dar" aria-label="Dar a"><option value="">Dar a…</option>${outras.map((o) => `<option value="${o.id}">${esc(o.nome)}</option>`).join('')}</select>` : ''}<button class="btn peq x" data-sa="tirar">${(it.qtd || 1) > 1 ? 'Tirar 1' : 'Tirar'}</button></div>` : ''}</details>`).join('') : '<p class="mut">Sacola vazia.</p>'}
+      ${it.d ? `<p>${esc(it.d)}</p>` : ''}${pode ? `<div class="sc-a">${it.c === 'arma' && it.dano ? '<button class="btn peq t" data-sa="atk">Atacar</button>' : ''}${it.c === 'consumivel' ? `<button class="btn peq t" data-sa="usar">${it.cura ? 'Beber' : 'Usar'}</button>` : ''}${outras.length ? `<select data-sa="dar" aria-label="Dar a"><option value="">Dar a…</option>${outras.map((o) => `<option value="${o.id}">${esc(o.nome)}</option>`).join('')}</select>` : ''}<button class="btn peq x" data-sa="tirar">${(it.qtd || 1) > 1 ? 'Tirar 1' : 'Tirar'}</button></div>` : ''}</details>`).join('') : '<p class="mut">Inventário vazio.</p>'}
     ${pode ? '<button class="btn peq" id="fItem">+ Adicionar item</button>' : ''}</div>`;
 }
 function ligarSacola(c, f, recarregar) {
@@ -795,7 +795,7 @@ function ligarSacola(c, f, recarregar) {
 function escolherItem(fid, recarregar) {
   let cat = '', q = '';
   const cats = Object.entries(CAT_ITEM).filter(([k]) => k !== 'historia' || ehMestre());
-  modal(`<div class="cab"><h3>Adicionar à sacola</h3><button class="btn peq" onclick="fecharModal()">✕</button></div>
+  modal(`<div class="cab"><h3>Adicionar ao inventário</h3><button class="btn peq" onclick="fecharModal()">✕</button></div>
     <input id="iBusca" placeholder="Buscar item: espada, poção, corda…">
     <div class="pilulas" id="iCats"><button data-ic="" class="on">Todos</button>${cats.map(([k, n]) => `<button data-ic="${k}">${n}</button>`).join('')}${ehMestre() ? '<button data-ic="camp">Campanha</button>' : ''}</div>
     <div class="bl" id="iLista"></div>
@@ -804,11 +804,11 @@ function escolherItem(fid, recarregar) {
       <div class="grade2"><div><label>Tipo</label><select id="nC">${Object.entries(CAT_ITEM).map(([k, n]) => `<option value="${k}">${n.replace(/s$/, '')}</option>`).join('')}</select></div><div><label>Quantidade</label><input id="nQ" type="number" min="1" value="1"></div></div>
       <div class="grade3"><div><label>Dano</label><input id="nD" placeholder="1d8"></div><div><label>Tipo de dano</label><input id="nT" placeholder="cortante"></div><div><label>Cura</label><input id="nCu" placeholder="2d4+2"></div></div>
       <div><label>Descrição</label><textarea id="nDe" placeholder="O que o item faz"></textarea></div>
-      <button class="btn p" id="nOk">Pôr na sacola</button></div></details>`, (m) => {
+      <button class="btn p" id="nOk">Pôr no inventário</button></div></details>`, (m) => {
     const lista = () => {
       const qq = q.toLowerCase(); const itens = ITENS.filter((x) => (ehMestre() || !x.camp) && (!cat || (cat === 'camp' ? x.camp : x.c === cat)) && (!qq || x.n.toLowerCase().includes(qq)));
       $('#iLista', m).innerHTML = itens.map((x) => `<button class="it" data-ik="${x.k}" style="text-align:left"><span class="sc-ic c-${x.c}"></span><span class="tx"><b>${esc(x.n)}${x.camp ? ` <em class="chip">cap. ${x.camp}</em>` : ''}</b><small>${esc(x.dano ? `${x.dano} ${x.td}` : x.cura ? `cura ${x.cura}` : x.d)}</small></span><span class="chip">+</span></button>`).join('') || '<p class="mut">Nenhum item encontrado.</p>';
-      $$('[data-ik]', m).forEach((b) => (b.onclick = () => { const x = ITENS.find((i) => i.k === b.dataset.ik); addItem(fid, x); toast(`${x.n} entrou na sacola.`); recarregar(); }));
+      $$('[data-ik]', m).forEach((b) => (b.onclick = () => { const x = ITENS.find((i) => i.k === b.dataset.ik); addItem(fid, x); toast(`${x.n} entrou no inventário.`); recarregar(); }));
     };
     $('#iBusca', m).oninput = (e) => { q = e.target.value; lista(); };
     $$('[data-ic]', m).forEach((b) => (b.onclick = () => { cat = b.dataset.ic; $$('[data-ic]', m).forEach((x) => x.classList.toggle('on', x === b)); lista(); }));
@@ -964,6 +964,7 @@ function abaMesa(c) {
   else h += `<div class="lista">${jog.length ? jog.map(([id, j]) => `<div class="it"><div class="tx"><b>${esc(j.nome || 'Jogador')}</b><small>${Object.values(S.fichas).filter((f) => f.dono === id).map((f) => esc(f.nome)).join(', ') || 'sem ficha'}</small></div></div>`).join('') : '<p class="mut">Ninguém entrou ainda. Envie o código <b>' + esc(MESA.codigo) + '</b> aos jogadores.</p>'}</div>`;
   if (!MESA.solo) h += `<p class="aviso">${rede.modo === 'online' ? 'Mesa ao vivo: as mudanças chegam na hora para todos.' : 'Modo local: a sincronização funciona entre abas deste navegador. Na versão publicada, a mesa fica ao vivo pela internet.'}</p>`;
   if (ehMestre() && S.mapa.tipo !== 'vazio') { const cl = S.clima || {}; h += `<div class="cab"><h3>Clima e luz</h3></div><div class="card"><div class="pilulas">${[['noite', 'Noite'], ['chuva', 'Chuva'], ['neblina', 'Neblina']].map(([k, n]) => `<button data-cl="${k}" class="${cl[k] ? 'on' : ''}">${n}</button>`).join('')}</div><p class="mut" style="margin:10px 0 0">Todos na mesa veem o clima. Portas: toque numa porta com a ferramenta de mover para abrir ou fechar; fechadas, elas bloqueiam os jogadores.</p></div>`; }
+  if (ehMestre() && !MESA.solo) { const { conta, lic } = Licenca.estado(); h += `<div class="cab"><h3>Licença de mestre</h3></div><div class="card"><p class="mut" style="margin:0 0 8px">${conta ? esc(conta.email) : ''}${lic && lic.ok ? (lic.vital ? ' · sem prazo' : lic.ate ? ' · válida até ' + new Date(lic.ate).toLocaleDateString('pt-BR') : '') : ' · não encontrada'}</p><button class="btn peq" id="mLic">${lic && lic.ok && lic.ate && lic.ate - Date.now() < 30 * 864e5 ? 'Renovar' : 'Ver licença'}</button></div>`; }
   if (ehMestre()) h += `<div class="cab"><h3>Regras</h3></div><div class="card"><label class="ck-l"><input type="checkbox" id="rgDano" ${autoDanoLigado() ? 'checked' : ''}> Dano automático</label><p class="mut">Ataques comparam com a CA e descontam os PV, magias rolam os testes de resistência e curas somam nos PV. Desligado, o Runa só rola os dados e o mestre ajusta os PV à mão.</p></div>`;
   if (ehMestre()) h += `<div class="cab"><h3>Mesa</h3></div><div class="card sec"><div><label>Nome da mesa</label><input id="mNome" value="${esc(S.nome)}"></div><div class="linha2"><button class="btn" id="mExp">Exportar mesa</button><button class="btn" id="mImp">Importar</button></div></div>`;
   h += `</div>`; c.innerHTML = h;
@@ -977,6 +978,7 @@ function abaMesa(c) {
   ['mCols', 'mRows'].forEach((id) => { if ($('#' + id, c)) $('#' + id, c).onchange = () => fazer({ k: 'mapa', m: { tipo: 'branco', cols: clamp(+$('#mCols', c).value || 30, 5, 120), rows: clamp(+$('#mRows', c).value || 20, 5, 120) } }); });
   if ($('#mConv', c)) $('#mConv', c).onclick = copiarConvite;
   $$('[data-cl]', c).forEach((b) => (b.onclick = () => { const k = b.dataset.cl; fazer({ k: 'clima', c: { [k]: !(S.clima || {})[k] } }); renderAba(); }));
+  if ($('#mLic', c)) $('#mLic', c).onclick = () => Licenca.abrir(Licenca.valida() ? 'comprar' : (Licenca.estado().conta ? 'comprar' : 'email'), null);
   if ($('#rgDano', c)) $('#rgDano', c).onchange = (e) => { fazer({ k: 'regras', r: { autoDano: e.target.checked } }); toast(e.target.checked ? 'Dano automático ligado.' : 'Dano automático desligado: ajuste os PV à mão.'); };
   if ($('#mNome', c)) $('#mNome', c).onchange = (e) => fazer({ k: 'nome', v: e.target.value.trim() || S.nome });
   if ($('#mExp', c)) $('#mExp', c).onclick = exportarMesa;
@@ -1267,14 +1269,14 @@ function telaEntrada() {
       <div class="ent-tags"><span>Masmorras geradas</span><span>Névoa de guerra</span><span>Fichas 5e</span><span>Jogo solo</span></div></div>
     <div class="ent-card">
       <div><label>Seu nome</label><input id="eNome" value="${esc(eu.nome)}" placeholder="Como o grupo te chama"></div>
-      <div><label>Criar mesa como mestre</label><div class="linha2"><input id="eMesa" placeholder="Nome da aventura"><button class="btn p" id="eCriar" style="flex:none">Criar</button></div></div>
+      <div><label>Criar mesa como mestre</label><div class="linha2"><input id="eMesa" placeholder="Nome da aventura"><button class="btn p" id="eCriar" style="flex:none">Criar</button></div><small class="ent-lic">${Licenca.valida() ? 'Licença de mestre ativa' : 'Licença de mestre: R$ 39,90 por ano · jogadores entram de graça'}</small></div>
       <div class="ou">ou</div>
       <div><label>Entrar com código</label><div class="linha2"><input id="eCod" value="${esc(codHash)}" placeholder="ABC123" maxlength="6" style="text-transform:uppercase;letter-spacing:.14em;font-weight:800"><button class="btn t" id="eEntrar" style="flex:none">Entrar</button></div></div>
       <button class="btn" id="eSolo">Jogar sozinho neste aparelho</button>
       ${rec.length ? `<div><label>Mesas recentes</label><div class="recentes">${rec.slice(0, 5).map((r) => `<button data-r="${esc(r.codigo)}" data-p="${r.papel}" data-s="${r.solo ? 1 : 0}"><span>${esc(r.nome)}</span><small>${r.solo ? 'solo' : r.papel === 'mestre' ? 'mestre · ' + esc(r.codigo) : 'jogador · ' + esc(r.codigo)}</small></button>`).join('')}</div></div>` : ''}
     </div></div>`;
   const nome = () => { const n = $('#eNome').value.trim(); if (!n) { toast('Digite o seu nome.'); $('#eNome').focus(); return null; } eu.nome = n; const g = ls.get('runa_eu', {}); g.nome = n; ls.set('runa_eu', { ...g, nome: n, id: g.id || eu.id }); return n; };
-  $('#eCriar').onclick = () => { if (!nome()) return; const nm = $('#eMesa').value.trim() || 'Nova aventura'; const cod = gerarCodigo(); S = estadoVazio(nm, cod); entrar({ codigo: cod, papel: 'mestre' }); };
+  $('#eCriar').onclick = () => { if (!nome()) return; const nm = $('#eMesa').value.trim() || 'Nova aventura'; Licenca.exigir(() => { const cod = gerarCodigo(); S = estadoVazio(nm, cod); entrar({ codigo: cod, papel: 'mestre' }); }); };
   $('#eSolo').onclick = () => { if (!nome()) return; const cod = 'SOLO' + gerarCodigo().slice(0, 4); S = estadoVazio('Aventura solo', cod); entrar({ codigo: cod, papel: 'mestre', solo: true }); };
   $('#eEntrar').onclick = () => { if (!nome()) return; const cod = $('#eCod').value.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(cod)) return toast('O código tem 6 letras ou números.'); S = null; entrar({ codigo: cod, papel: 'jogador' }); };
   $('#eAbertura').onclick = () => abertura(() => { const n = $('#eNome'); if (n) n.focus(); });
@@ -1282,7 +1284,7 @@ function telaEntrada() {
   $('#eCod').onkeydown = (e) => { if (e.key === 'Enter') $('#eEntrar').click(); };
   $$('[data-r]').forEach((b) => (b.onclick = () => {
     if (!nome()) return; const cod = b.dataset.r, papel = b.dataset.p, solo = b.dataset.s === '1';
-    if (papel === 'mestre') { const s = ls.get('runa_mesa_' + cod, null); if (!s) return toast('Esta mesa não está mais salva neste aparelho.'); S = s; entrar({ codigo: cod, papel, solo }); }
+    if (papel === 'mestre') { const s = ls.get('runa_mesa_' + cod, null); if (!s) return toast('Esta mesa não está mais salva neste aparelho.'); const ir = () => { S = s; entrar({ codigo: cod, papel, solo }); }; if (solo) ir(); else Licenca.exigir(ir); }
     else { S = null; entrar({ codigo: cod, papel }); }
   }));
 }

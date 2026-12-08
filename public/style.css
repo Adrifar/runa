@@ -403,3 +403,14 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 .sc-ic.c-arma{background:#FF8A3D}.sc-ic.c-consumivel{background:#3FD8A8}.sc-ic.c-equip{background:#17E9D5}.sc-ic.c-tesouro{background:#FFB547}.sc-ic.c-historia{background:#9B6BFF}
 .sc-novo{margin-top:8px}.sc-novo summary{cursor:pointer;font-weight:700;color:var(--suave);padding:6px 0}
 #iLista .it em.chip{font-style:normal;font-size:10px;padding:1px 6px;margin-left:4px}
+
+/* ---------- licença de mestre ---------- */
+.ent-lic{display:block;margin-top:6px;color:var(--suave);font-size:12px}
+.lic section{display:flex;flex-direction:column;gap:10px}
+.lic .erro{color:#FF7A90;margin:0;font-size:13px;min-height:0}
+.lic-preco{display:flex;align-items:baseline;gap:8px}.lic-preco b{font-family:Urbanist,Arial,sans-serif;font-size:34px;color:#FFB547}.lic-preco span{color:var(--suave)}
+.lic-lista{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.lic-qr{display:flex;justify-content:center;background:#fff;border-radius:14px;padding:12px;align-self:center}.lic-qr img{width:220px;height:220px}
+.lic-ok{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:32px;font-weight:800;color:#06202A;background:linear-gradient(135deg,#17E9D5,#3FD8A8);align-self:center}
+.lic .lnk{background:none;border:0;color:#17E9D5;text-decoration:underline;padding:0;font:inherit;cursor:pointer}
+.lic section[hidden]{display:none}

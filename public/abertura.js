@@ -46,6 +46,12 @@ function abertura(aoEntrar) {
     if (explosao) return; Som.destravar(); Som.impacto(); Som.ambiente(true); explosao = performance.now(); el.classList.add('saindo');
     setTimeout(() => { vivo = false; el.remove(); aoEntrar && aoEntrar(); }, 1100);
   };
+  // o som do título: toca na hora se o navegador já deixar; senão, no primeiro toque na tela
+  let temaTocou = false; const tInicio = performance.now();
+  const tocarTema = () => { if (temaTocou || explosao) return; const passou = (performance.now() - tInicio) / 1000; if (passou < 2.2) { if (Som.tema(0, true)) temaTocou = true; } else if (Som.tema(0, false)) temaTocou = true; };
+  try { Som.destravar(); setTimeout(() => { if (Som.pronto()) tocarTema(); }, 60); } catch {}
+  const primeiroToque = (e) => { if (e && e.target && e.target.closest && e.target.closest('#abBtn')) return; if (e && e.key === 'Enter') return; if (!temaTocou) { Som.destravar(); tocarTema(); } };
+  el.addEventListener('pointerdown', primeiroToque, { once: true }); addEventListener('keydown', primeiroToque, { once: true });
   el.querySelector('#abBtn').onclick = entrar; el.addEventListener('keydown', (e) => { if (e.key === 'Enter') entrar(); });
   setTimeout(() => el.querySelector('#abBtn').focus(), 1800);
 }
