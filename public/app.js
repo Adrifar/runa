@@ -677,7 +677,7 @@ function mostrarTokInfo() {
   if ($('#tiMais')) $('#tiMais').onclick = () => { tiExpandido = !tiExpandido; mostrarTokInfo(); };
   $('#tiX').onclick = () => selecionarToken(null);
   $$('[data-pv]', box).forEach((bt) => (bt.onclick = () => ajustarPV(t, +bt.dataset.pv)));
-  $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = ats[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); const d = (a[2].match(/\d+d\d+(?:\s*[+-]\s*\d+)?/g) || []).map((x) => x.replace(/\s/g, '')).join('+'); resolverAtaque(`${t.nome} · ${a[0]}`, alvo, a[1], d); }); }));
+  $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = ats[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); const d = (String(a[2]).match(/\d+\s*d\s*\d+(?:\s*[+-]\s*\d+)?/gi) || []).map((x) => x.replace(/\s/g, '').toLowerCase()).join('+'); resolverAtaque(`${t.nome} · ${a[0]}`, alvo, a[1], d); }); }));
   $$('[data-arma]', box).forEach((bt) => (bt.onclick = () => { const fA = fichaDoToken(t); const it = fA && (fA.sacola || []).find((x) => x.id === bt.dataset.arma); if (it) atacarComArma(t, fA, it); }));
   $$('[data-fx]', box).forEach((bt) => (bt.onclick = () => pedirAlvo(t, bt.dataset.fx, bt.title)));
   $$('[data-tmg]', box).forEach((bt) => (bt.onclick = () => { const m = magiaPor(bt.dataset.tmg); lancarMagia(m, m.l, t); }));
@@ -838,7 +838,7 @@ function escolherItem(fid, recarregar) {
     };
     $('#iBusca', m).oninput = (e) => { q = e.target.value; lista(); };
     $$('[data-ic]', m).forEach((b) => (b.onclick = () => { cat = b.dataset.ic; $$('[data-ic]', m).forEach((x) => x.classList.toggle('on', x === b)); lista(); }));
-    $('#nOk', m).onclick = () => { const n = $('#nN', m).value.trim(); if (!n) return toast('Dê um nome ao item.'); const dano = $('#nD', m).value.trim().replace(/\s/g, ''); const cura = $('#nCu', m).value.trim().replace(/\s/g, ''); const ok = (e) => !e || /^[0-9d+\-]+$/.test(e);
+    $('#nOk', m).onclick = () => { const n = $('#nN', m).value.trim(); if (!n) return toast('Dê um nome ao item.'); const dano = $('#nD', m).value.trim().replace(/\s/g, '').toLowerCase(); const cura = $('#nCu', m).value.trim().replace(/\s/g, '').toLowerCase(); const ok = (e) => !e || /^[0-9d+\-]+$/.test(e);
       if (!ok(dano) || !ok(cura)) return toast('Use dados no formato 1d8 ou 2d4+2.');
       const it = { n, c: dano ? 'arma' : $('#nC', m).value, d: $('#nDe', m).value.trim() }; if (dano) { it.dano = dano; it.td = $('#nT', m).value.trim() || 'concussão'; } if (cura) { it.cura = cura; if (it.c !== 'arma') it.c = 'consumivel'; }
       addItem(fid, it, clamp(+$('#nQ', m).value || 1, 1, 99)); fecharModal(); recarregar(); };
@@ -938,9 +938,9 @@ function editarCriatura(t) {
       if (novo && modo === 'c') { if (!npcSel) return toast('Escolha um personagem da lista.'); const [cid, k] = npcSel.split(':'); const base = baseNpc(CAMPANHAS.find((c) => c.id === cid), k); if (base) colocarCriaturas(base, 1, oc); fecharModal(); return; }
       if (novo && modo === 'b') { if (!escolhido) return toast('Escolha uma criatura da lista.'); const b = escolhido; colocarCriaturas({ nome: b.n, tipo: b.t, ref: b.i, pvMax: b.pv, ca: b.ca, ini: b.ini, tam: b.tam, cor: PAL_TIPO[b.t] ? PAL_TIPO[b.t][0] : '#17E9D5', img: null }, q, oc); fecharModal(); return; }
       const tipo = $('#cTipo', m).value;
-      lerAtks(); const semDano = atks.find((a) => a[0] && !/\d+d\d+|^\d/.test(a[2]));
+      lerAtks(); atks = atks.map((a) => [a[0], a[1], a[2].replace(/(\d)\s*D\s*(\d)/g, '$1d$2')]); const semDano = atks.find((a) => a[0] && !/\d+\s*d\s*\d+/i.test(a[2]));
       if (semDano) { toast(`Preencha o dano de ${semDano[0]}, por exemplo 1d6+2 cortante.`); const r = $$('.c-atk', m).find((x) => $('.ca-n', x).value.trim() === semDano[0]); if (r) $('.ca-d', r).focus(); return; }
-      const at = atks.filter((a) => a[0] && /\d+d\d+|^\d/.test(a[2]));
+      const at = atks.filter((a) => a[0] && /\d+\s*d\s*\d+/i.test(a[2]));
       const base = { nome: $('#cNome', m).value.trim() || 'Criatura', tipo, pvMax: +$('#cPV', m).value || 0, ca: +$('#cCA', m).value || 10, ini: +$('#cIni', m).value || 0, tam: +$('#cTam', m).value, cor: PAL_TIPO[tipo] ? PAL_TIPO[tipo][0] : '#17E9D5', img: imgNova, at };
       if (novo) colocarCriaturas(base, q, oc); else fazer({ k: 'tokSet', t: { id: t.id, ...base, oculto: oc, pv: Math.min(t.pv, base.pvMax) } });
       fecharModal();
