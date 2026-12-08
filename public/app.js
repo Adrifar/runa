@@ -1,0 +1,1133 @@
+'use strict';
+/* ===================== utilidades ===================== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mod = (v) => Math.floor(((+v || 10) - 10) / 2);
+const sinal = (n) => (n >= 0 ? '+' + n : '' + n);
+function rngSeed(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+function modal(html, onOpen) {
+  const m = $('#modal'); m.innerHTML = `<div class="mx">${html}</div>`; m.classList.remove('oculto');
+  m.onclick = (e) => { if (e.target === m) fecharModal(); };
+  if (onOpen) onOpen(m.firstElementChild);
+}
+function confirmar(msg, acao, rotulo = 'Confirmar') { modal(`<h3>Confirme</h3><p class="mut" style="font-size:15px;color:var(--suave)">${esc(msg)}</p><div class="linha2"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn p" id="cfOk">${esc(rotulo)}</button></div>`, (m) => { $('#cfOk', m).onclick = () => { fecharModal(); acao(); }; }); }
+function fecharModal() { $('#modal').classList.add('oculto'); $('#modal').innerHTML = ''; }
+function gerarCodigo() { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 6; i++) s += c[Math.floor(Math.random() * c.length)]; return s; }
+
+/* ===================== estado ===================== */
+const CS = 50; // pixels por célula (5 pés)
+const eu = ls.get('runa_eu', null) || { id: uid(), nome: '' };
+ls.set('runa_eu', eu);
+function idPara(codigo, papel) { const k = `runa_id_${codigo}_${papel === 'mestre' ? 'm' : 'j'}`; let v = ls.get(k, null); if (!v) { v = papel === 'mestre' ? eu.id : uid(); ls.set(k, v); } return v; }
+let MESA = null; // { codigo, papel: 'mestre'|'jogador', solo }
+let S = null; // estado compartilhado
+let notasMestre = '';
+function estadoVazio(nome, codigo) {
+  return {
+    v: 1, nome, codigo, mestre: eu.id, criado: new Date().toISOString(),
+    mapa: { tipo: 'vazio', cols: 30, rows: 20, seed: 0, tam: 'm', imgVer: 0, imgEscala: 70 },
+    nevoa: { ativa: false, rev: {} },
+    tokens: [], areas: [], fichas: {},
+    ini: { lista: [], vez: 0, rodada: 1, ativa: false },
+    notas: '', log: [], jogadores: {}, portas: {}, clima: { noite: false, chuva: false, neblina: false },
+  };
+}
+const ehMestre = () => MESA && MESA.papel === 'mestre';
+let imgMapa = null; // HTMLImageElement do mapa enviado
+let imgDataURL = null;
+
+/* ===================== mapa ===================== */
+let MAS = null; // masmorra atual {W,H,g,salas}
+let camadaMapa = null; // canvas offscreen
+function prepararMapa() {
+  const m = S.mapa; MAS = null; camadaMapa = null;
+  if (m.tipo === 'masmorra') { MAS = gerarMapa(m.tema || 'cripta', m.seed, m.tam); m.cols = MAS.W; m.rows = MAS.H; camadaMapa = pintarMapa(MAS, m.seed); }
+  else if (m.tipo === 'imagem') {
+    if (m.pronto && (!imgMapa || imgMapa._pronto !== m.pronto)) { const c_id = m.pronto; const c = pronto(c_id, () => { if (S.mapa.pronto === c_id) { prepararMapa(); setTimeout(centralizar, 30); } }); imgMapa = c ? c.img : null; imgDataURL = null; }
+    else if (!m.pronto && imgMapa && imgMapa._pronto) imgMapa = null;
+  }
+  if (m.tipo === 'imagem' && imgMapa) {
+    const esc_ = CS / (m.imgEscala || 70); m.cols = Math.ceil(imgMapa.naturalWidth * esc_ / CS); m.rows = Math.ceil(imgMapa.naturalHeight * esc_ / CS);
+  }
+  pedirDesenho();
+}
+function pontoInicial() {
+  if (MAS && MAS.salas[0]) { const s = MAS.salas[0]; return [s.x + 1, s.y + 1]; }
+  return [Math.floor(S.mapa.cols / 2), Math.floor(S.mapa.rows / 2)];
+}
+function celulaLivre(x0, y0) {
+  const ocup = new Set(S.tokens.map((t) => t.x + ',' + t.y));
+  for (let raio = 0; raio < 8; raio++) for (let dy = -raio; dy <= raio; dy++) for (let dx = -raio; dx <= raio; dx++) {
+    const x = x0 + dx, y = y0 + dy; if (ocup.has(x + ',' + y)) continue;
+    if (MAS && (x < 0 || y < 0 || x >= MAS.W || y >= MAS.H || !andavel(MAS.g[y * MAS.W + x]))) continue;
+    return [x, y];
+  }
+  return [x0, y0];
+}
+
+/* ===================== operações ===================== */
+function permitido(op, de) {
+  if (!S) return false;
+  if (de === S.mestre) return true;
+  switch (op.k) {
+    case 'tokMove': { const t = S.tokens.find((x) => x.id === op.id); return t && t.dono === de; }
+    case 'ficha': { const f = S.fichas[op.f.id]; return op.f.dono === de && (!f || f.dono === de); }
+    case 'fichaDel': { const f = S.fichas[op.id]; return f && f.dono === de; }
+    case 'roll': return op.e && op.e.quemId === de;
+    case 'areaAdd': return op.a && op.a.dono === de;
+    case 'areaDel': { const a = S.areas.find((x) => x.id === op.id); return a && a.dono === de; }
+    case 'jogador': return op.id === de;
+    case 'porta': { const [x, y] = op.c.split(',').map(Number); return !S.nevoa.ativa || !!S.nevoa.rev[op.c] || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => S.nevoa.rev[(x + dx) + ',' + (y + dy)]); }
+    default: return false;
+  }
+}
+function aplicar(op) {
+  const m = S;
+  switch (op.k) {
+    case 'tokMove': { const t = m.tokens.find((x) => x.id === op.id); if (t) { t.x = op.x; t.y = op.y; if (t.pj) autoRevelar(t); } break; }
+    case 'tokSet': { const i = m.tokens.findIndex((x) => x.id === op.t.id); if (i >= 0) { const ant = m.tokens[i].pv; m.tokens[i] = { ...m.tokens[i], ...op.t }; reagirPV(m.tokens[i], ant); } else { m.tokens.push(op.t); somEntrada(op.t); } break; }
+    case 'tokDel': m.tokens = m.tokens.filter((x) => x.id !== op.id); m.ini.lista = m.ini.lista.filter((x) => x.tokId !== op.id); break;
+    case 'ficha': {
+      const f = op.f; m.fichas[f.id] = f; let t = m.tokens.find((x) => x.fichaId === f.id);
+      if (!t) { const [x, y] = celulaLivre(...pontoInicial()); t = { id: 't_' + f.id, fichaId: f.id, dono: f.dono, x, y, tam: 1 }; m.tokens.push(t); }
+      const pvAnt = t.pv; const novoTok = !t.pj; Object.assign(t, { nome: f.nome || 'Personagem', cor: f.cor, classe: f.classe, img: f.img || null, pv: +f.pv, pvMax: +f.pvMax, ca: +f.ca, conds: f.conds || [], pj: true }); if (novoTok) autoRevelar(t); else reagirPV(t, pvAnt);
+      break;
+    }
+    case 'fichaDel': delete m.fichas[op.id]; m.tokens = m.tokens.filter((x) => x.fichaId !== op.id); break;
+    case 'nevoa': { op.cells.forEach((c) => { if (op.on) m.nevoa.rev[c] = 1; else delete m.nevoa.rev[c]; }); break; }
+    case 'nevoaTudo': m.nevoa.rev = {}; if (op.on) for (let y = 0; y < m.mapa.rows; y++) for (let x = 0; x < m.mapa.cols; x++) m.nevoa.rev[x + ',' + y] = 1; break;
+    case 'nevoaAtiva': m.nevoa.ativa = op.v; if (op.v) m.tokens.forEach((t) => t.pj && autoRevelar(t)); break;
+    case 'nevoaAuto': m.nevoa.auto = op.v; break;
+    case 'vivoAdd': m.mapa.vivo = (m.mapa.vivo || []).concat(op.s || []).slice(-4000); break;
+    case 'vivoLimpar': m.mapa.vivo = []; break;
+    case 'mapa': { const novo = (op.m.tema && op.m.tema !== m.mapa.tema) || (op.m.tipo && op.m.tipo !== m.mapa.tipo) || (op.m.seed && op.m.seed !== m.mapa.seed) || (op.m.imgVer && op.m.imgVer !== m.mapa.imgVer) || op.m.tam !== undefined; m.mapa = { ...m.mapa, ...op.m }; if (novo) { m.nevoa.rev = {}; m.areas = []; if (!op.m.vivo) m.mapa.vivo = []; } if (op.m.tipo !== 'imagem') { imgMapa = null; imgDataURL = null; } prepararMapa(); reposicionarTokens(); break; }
+    case 'areaAdd': m.areas.push(op.a); Efeitos.registrar({ tipo: 'explosao', x: op.a.x, y: op.a.y, r: Math.max(CS, (op.a.pes / 5) * CS), cor: op.a.cor || '#FF8A3D', dur: 900 }); Som.magia(); break;
+    case 'areaDel': m.areas = m.areas.filter((x) => x.id !== op.id); break;
+    case 'areasLimpar': m.areas = []; break;
+    case 'ini': m.ini = op.ini; break;
+    case 'notas': m.notas = op.v; break;
+    case 'roll': if (!m.log.some((x) => x.id === op.e.id)) { m.log.unshift(op.e); m.log = m.log.slice(0, 60); } break;
+    case 'jogador': m.jogadores[op.id] = { nome: op.nome, visto: Date.now() }; break;
+    case 'nome': m.nome = op.v; break;
+    case 'porta': m.portas = m.portas || {}; if (op.v) m.portas[op.c] = 1; else delete m.portas[op.c]; Som.porta(op.v); break;
+    case 'clima': m.clima = { ...(m.clima || {}), ...op.c }; break;
+  }
+}
+function tipoSom(t) { return t.pj ? 'humanoide' : t.tipo || 'humanoide'; }
+let somT = 0;
+function somEntrada(t) { if (!MESA || t.pj || Date.now() - somT < 400) return; if (!ehMestre() && (t.oculto || !revelado(t.x, t.y))) return; somT = Date.now(); Som.criatura(tipoSom(t), 'entra'); }
+function reagirPV(t, ant) {
+  if (ant == null || t.pv === ant || !MESA) return; const tam = t.tam || 1; const cx = (t.x + tam / 2) * CS, cy = (t.y + tam / 2) * CS; const d = t.pv - ant;
+  if (!ehMestre() && !tokenVisivel(t)) return;
+  if (d < 0) { Efeitos.registrar({ tipo: 'tremor', id: t.id, dur: 450, cor: '#FF4D6D' }); Efeitos.registrar({ tipo: 'numero', x: cx, y: cy - CS * tam * 0.4, txt: String(d), cor: '#FF6B85', dur: 1300 }); Som.criatura(tipoSom(t), t.pv <= 0 ? 'cai' : 'dor'); }
+  else { Efeitos.registrar({ tipo: 'numero', x: cx, y: cy - CS * tam * 0.4, txt: '+' + d, cor: '#3FD8A8', dur: 1300 }); }
+}
+function autoRevelar(t) {
+  if (!S.nevoa.ativa || S.nevoa.auto === false || !MAS) return;
+  const sala = MAS.salas.find((s) => t.x >= s.x && t.x < s.x + s.w && t.y >= s.y && t.y < s.y + s.h);
+  if (sala) { for (let y = sala.y - 1; y <= sala.y + sala.h; y++) for (let x = sala.x - 1; x <= sala.x + sala.w; x++) S.nevoa.rev[x + ',' + y] = 1; return; }
+  const R_ = MAS.tema === 'cripta' || MAS.tema === 'templo' ? 2 : 4; for (let y = t.y - R_; y <= t.y + R_; y++) for (let x = t.x - R_; x <= t.x + R_; x++) if (x >= 0 && y >= 0 && x < MAS.W && y < MAS.H) S.nevoa.rev[x + ',' + y] = 1;
+}
+function reposicionarTokens() {
+  if (!MAS) return;
+  S.tokens.forEach((t) => { const ok = t.x >= 0 && t.y >= 0 && t.x < MAS.W && t.y < MAS.H && andavel(MAS.g[t.y * MAS.W + t.x]); if (!ok) { const [x, y] = celulaLivre(...pontoInicial()); t.x = x; t.y = y; } if (t.pj) autoRevelar(t); });
+}
+// executa uma operação local e propaga
+function fazer(op) {
+  if (!S) return;
+  if (ehMestre()) { aplicar(op); salvar(); rede.enviar({ t: 'op', op, de: eu.id }); }
+  else { if (!permitido(op, eu.id)) return toast('Só o mestre pode fazer isso.'); aplicar(op); rede.enviar({ t: 'req', op, de: eu.id }); }
+  atualizarTudo(op.k);
+}
+let salvarT;
+function salvar() {
+  if (!ehMestre()) return; clearTimeout(salvarT);
+  salvarT = setTimeout(() => {
+    const ok = ls.set('runa_mesa_' + S.codigo, S);
+    if (imgDataURL) { if (!ls.set('runa_img_' + S.codigo, { ver: S.mapa.imgVer, d: imgDataURL })) toast('A imagem do mapa é grande demais para ficar salva neste aparelho.'); }
+    ls.set('runa_nm_' + S.codigo, notasMestre);
+    if (!ok) toast('Não consegui salvar a mesa neste aparelho.');
+  }, 600);
+}
+
+/* ===================== rede ===================== */
+const rede = {
+  modo: 'local', canal: null, bc: null, ok: false, ultimoMestre: 0, imgPartes: {},
+  async iniciar(codigo) {
+    this.parar(); if (MESA.solo) { this.modo = 'solo'; this.ok = true; marcarConexao(); return; }
+    let cfg = window.RUNA_CFG || null;
+    if (!cfg && !window.RUNA_PREVIA) { try { const r = await fetch('/api/config', { cache: 'no-store' }); if (r.ok) cfg = await r.json(); } catch {} }
+    if (cfg && cfg.supabaseUrl && cfg.supabaseAnonKey) {
+      try {
+        await carregarScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js');
+        const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+        this.canal = sb.channel('runa-' + codigo, { config: { broadcast: { self: false, ack: false } } });
+        this.canal.on('broadcast', { event: 'm' }, ({ payload }) => receber(payload));
+        this.canal.subscribe((st) => { this.ok = st === 'SUBSCRIBED'; marcarConexao(); if (this.ok) aoConectar(); });
+        this.modo = 'online'; return;
+      } catch (e) { console.warn('Supabase indisponível, usando modo local', e); }
+    }
+    try { this.bc = new BroadcastChannel('runa-' + codigo); this.bc.onmessage = (e) => receber(e.data); this.modo = 'local'; this.ok = true; } catch { this.modo = 'solo'; this.ok = true; }
+    marcarConexao(); aoConectar();
+  },
+  enviar(msg) {
+    if (this.modo === 'solo') return;
+    if (this.canal && this.modo === 'online') this.canal.send({ type: 'broadcast', event: 'm', payload: msg });
+    else if (this.bc) this.bc.postMessage(msg);
+  },
+  parar() { try { this.canal && this.canal.unsubscribe(); } catch {} try { this.bc && this.bc.close(); } catch {} this.canal = null; this.bc = null; this.ok = false; },
+};
+function carregarScript(src) { return new Promise((ok, erro) => { if ($(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = erro; document.head.appendChild(s); }); }
+let helloT, hbT;
+function aoConectar() {
+  clearInterval(helloT); clearInterval(hbT);
+  if (ehMestre()) { rede.enviar({ t: 'snap', s: snapshot() }); enviarImagem(); hbT = setInterval(() => rede.enviar({ t: 'hb', de: eu.id }), 8000); }
+  else { const ola = () => rede.enviar({ t: 'hello', de: eu.id, nome: eu.nome }); ola(); helloT = setInterval(() => { if (!sincronizado) ola(); }, 2500); }
+}
+let sincronizado = false;
+function snapshot() { const c = JSON.parse(JSON.stringify(S)); return c; }
+function enviarImagem(para) {
+  if (!imgDataURL) return; const N = 60000; const total = Math.ceil(imgDataURL.length / N);
+  for (let i = 0; i < total; i++) rede.enviar({ t: 'img', ver: S.mapa.imgVer, i, n: total, d: imgDataURL.slice(i * N, (i + 1) * N), para });
+}
+function receber(msg) {
+  if (!msg || msg.de === eu.id) { if (msg && msg.t !== 'img') return; }
+  if (!MESA) return;
+  switch (msg.t) {
+    case 'hello':
+      if (ehMestre()) { aplicar({ k: 'jogador', id: msg.de, nome: msg.nome }); salvar(); rede.enviar({ t: 'snap', s: snapshot(), para: msg.de }); enviarImagem(msg.de); atualizarTudo('jogador'); toast(`${msg.nome || 'Um jogador'} entrou na mesa.`); }
+      break;
+    case 'snap':
+      if (ehMestre()) break; if (msg.para && msg.para !== eu.id) break;
+      { const verAntes = S && S.mapa ? S.mapa.imgVer : -1; S = msg.s; sincronizado = true; rede.ultimoMestre = Date.now();
+        if (S.mapa.tipo !== 'imagem') { imgMapa = null; imgDataURL = null; } else if (verAntes !== S.mapa.imgVer) { imgMapa = null; }
+        prepararMapa(); atualizarTudo('snap'); if (!cam.ajustada) centralizar(); marcarConexao(); }
+      break;
+    case 'img': {
+      if (ehMestre()) break; if (msg.para && msg.para !== eu.id) break;
+      const p = rede.imgPartes[msg.ver] || (rede.imgPartes[msg.ver] = { n: msg.n, d: [] }); p.d[msg.i] = msg.d;
+      if (p.d.filter(Boolean).length === p.n) { const url = p.d.join(''); delete rede.imgPartes[msg.ver]; carregarImagemMapa(url, false); }
+      break;
+    }
+    case 'op': if (ehMestre()) break; rede.ultimoMestre = Date.now(); if (!S) break; aplicarRemoto(msg.op, msg.de); break;
+    case 'req':
+      if (!ehMestre()) break;
+      if (permitido(msg.op, msg.de)) { aplicar(msg.op); salvar(); rede.enviar({ t: 'op', op: msg.op, de: msg.de }); avisarOp(msg.op, msg.de); atualizarTudo(msg.op.k); }
+      else rede.enviar({ t: 'snap', s: snapshot(), para: msg.de });
+      break;
+    case 'eph': if (msg.e && msg.e.tipo === 'som') Som.criatura(msg.e.t, msg.e.a); else if (msg.e && msg.e.tipo === 'fx') tocarFx(msg.e.a, msg.e.b, msg.e.fx); else efemero(msg.e, msg.de); break;
+    case 'hb': if (!ehMestre()) { rede.ultimoMestre = Date.now(); marcarConexao(); } break;
+  }
+}
+function aplicarRemoto(op, de) { aplicar(op); avisarOp(op, de); atualizarTudo(op.k); }
+function avisarOp(op, de) {
+  if (op.k === 'roll' && de !== eu.id) { const e = op.e; toast(`${e.quem}: ${e.rotulo ? e.rotulo + ' · ' : ''}${e.total}`); }
+}
+function marcarConexao() {
+  const el = $('#conexao'); if (!el) return;
+  let txt = 'Solo'; let off = false;
+  if (rede.modo === 'online') { txt = rede.ok ? 'Ao vivo' : 'Conectando…'; off = !rede.ok; }
+  else if (rede.modo === 'local') txt = 'Modo local';
+  if (!ehMestre() && rede.modo !== 'solo') { if (!sincronizado) { txt = 'Aguardando o mestre…'; off = true; } else if (Date.now() - rede.ultimoMestre > 25000) { txt = 'Mestre ausente'; off = true; } }
+  el.classList.toggle('off', off); el.querySelector('span').textContent = txt;
+}
+setInterval(marcarConexao, 5000);
+
+/* ===================== efêmeros (régua, ping) ===================== */
+const efs = []; // {tipo, ..., ate}
+function efemero(e, de) { e.ate = Date.now() + (e.tipo === 'ping' ? 1600 : 2500); e.de = de; const i = efs.findIndex((x) => x.tipo === e.tipo && x.de === de && e.tipo === 'regua'); if (i >= 0) efs.splice(i, 1); efs.push(e); pedirDesenho(); }
+function mandarEfemero(e) { efemero({ ...e }, eu.id); rede.enviar({ t: 'eph', e, de: eu.id }); }
+
+/* ===================== câmera e desenho ===================== */
+const cam = { x: 0, y: 0, z: 1, ajustada: false };
+let cv, ctx, W = 0, H = 0, dpr = 1, precisaDesenhar = true;
+function pedirDesenho() { precisaDesenhar = true; }
+function redimensionar() { if (!cv) return; const r = cv.getBoundingClientRect(); dpr = window.devicePixelRatio || 1; W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); pedirDesenho(); }
+function centralizar() {
+  if (!S || !W) return; const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS;
+  cam.z = clamp(Math.min(W / (mw + 80), H / (mh + 80)), 0.2, 1.6); cam.x = mw / 2 - W / 2 / cam.z; cam.y = mh / 2 - H / 2 / cam.z; cam.ajustada = true; pedirDesenho();
+}
+const tela = (wx, wy) => [(wx - cam.x) * cam.z, (wy - cam.y) * cam.z];
+const mundo = (sx, sy) => [sx / cam.z + cam.x, sy / cam.z + cam.y];
+function revelado(x, y) { return !S.nevoa.ativa || !!S.nevoa.rev[x + ',' + y]; }
+function tokenVisivel(t) {
+  if (ehMestre()) return true; if (t.oculto) return false; if (t.dono === eu.id) return true;
+  return revelado(t.x, t.y);
+}
+let pincelVivo = null;
+let tokSel = null, arrasto = null, regua = null, pincel = null, areaTmp = null;
+let ultimoQuadro = 0; const efeitosLigados = () => { try { return !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return true; } };
+function desenhar(tq) {
+  requestAnimationFrame(desenhar);
+  if (efs.length) { const agora = Date.now(); for (let i = efs.length - 1; i >= 0; i--) if (efs[i].ate < agora) efs.splice(i, 1); precisaDesenhar = true; }
+  const vivo = MESA && S && S.mapa.tipo !== 'vazio' && efeitosLigados();
+  if (vivo && tq - ultimoQuadro > 30) precisaDesenhar = true;
+  if (!precisaDesenhar || !ctx || !S) return; precisaDesenhar = false; ultimoQuadro = tq || 0; const T_ = performance.now();
+  const visivel = ehMestre() ? () => true : (x, y) => revelado(x, y);
+  S.portas = S.portas || {}; S.clima = S.clima || {};
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  ctx.save(); ctx.translate(-cam.x * cam.z, -cam.y * cam.z); ctx.scale(cam.z, cam.z);
+  const m = S.mapa, mw = m.cols * CS, mh = m.rows * CS;
+  // mapa
+  if (m.tipo === 'masmorra' && camadaMapa) ctx.drawImage(camadaMapa, 0, 0);
+  else if (m.tipo === 'imagem' && imgMapa) { const e = CS / (m.imgEscala || 70); ctx.drawImage(imgMapa, 0, 0, imgMapa.naturalWidth * e, imgMapa.naturalHeight * e); }
+  else if (m.tipo === 'imagem') { ctx.fillStyle = '#0A1A1F'; ctx.fillRect(0, 0, mw, mh); }
+  else if (m.tipo === 'branco') { ctx.fillStyle = '#0E2228'; ctx.fillRect(0, 0, mw, mh); }
+  if (vivo && m.tipo === 'masmorra') Efeitos.fundo(ctx, MAS, T_, visivel);
+  const prC = m.tipo === 'imagem' && m.pronto && imgMapa && imgMapa._pronto === m.pronto ? pronto(m.pronto) : null;
+  Vivo.preparar(m.vivo, mw, mh, prC);
+  if (vivo && Vivo.desenhar(ctx, T_, m.tipo === 'masmorra' ? camadaMapa : m.tipo === 'imagem' ? imgMapa : null, mw, mh, (x, y) => visivel(Math.floor(x / CS), Math.floor(y / CS)))) precisaDesenhar = true;
+  if (pincelVivo) { ctx.save(); pincelVivo.pts.forEach((q) => { ctx.fillStyle = hexA(Vivo.COR[q.k] || '#fff', q.k === 'apagar' ? 0.25 : 0.35); ctx.beginPath(); ctx.arc(q.u * mw, q.v * mh, q.r * mw, 0, 7); ctx.fill(); }); ctx.restore(); }
+  if (m.tipo === 'masmorra') Efeitos.portas(ctx, MAS, S.portas, () => true);
+  if (m.tipo !== 'vazio') {
+    // grade
+    ctx.strokeStyle = m.tipo === 'masmorra' ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.14)'; ctx.lineWidth = 1 / cam.z;
+    ctx.beginPath(); for (let x = 0; x <= m.cols; x++) { ctx.moveTo(x * CS, 0); ctx.lineTo(x * CS, mh); } for (let y = 0; y <= m.rows; y++) { ctx.moveTo(0, y * CS); ctx.lineTo(mw, y * CS); } ctx.stroke();
+    // números das salas para o mestre
+    if (ehMestre() && MAS) { ctx.font = '700 18px Urbanist, Arial'; ctx.fillStyle = 'rgba(23,233,213,.55)'; MAS.salas.forEach((s, i) => ctx.fillText(String(i + 1), s.x * CS + 8, s.y * CS + 22)); }
+  }
+  // áreas
+  S.areas.forEach((a) => { ctx.save(); ctx.globalAlpha = vivo ? 0.75 + 0.25 * Math.sin(T_ / 350 + a.x) : 1; desenharArea(a, false); ctx.restore(); }); if (areaTmp) desenharArea(areaTmp, true);
+  // tokens (abaixo da névoa para o mestre ver; para jogadores, ocultos)
+  const vez = S.ini.ativa && S.ini.lista[S.ini.vez] ? S.ini.lista[S.ini.vez].tokId : null;
+  S.tokens.forEach((t) => { if (tokenVisivel(t)) desenharToken(t, t.id === vez); });
+  if (vivo && m.tipo === 'masmorra') Efeitos.particulas(ctx, MAS, T_, visivel, S.clima);
+  if (m.tipo !== 'vazio') Efeitos.clima(ctx, MAS, T_, vivo ? S.clima : { noite: S.clima.noite }, mw, mh);
+  // névoa
+  if (S.nevoa.ativa && m.tipo !== 'vazio') {
+    ctx.fillStyle = ehMestre() ? 'rgba(2,8,10,.62)' : '#020809'; ctx.beginPath();
+    for (let y = 0; y < m.rows; y++) for (let x = 0; x < m.cols; x++) if (!S.nevoa.rev[x + ',' + y]) ctx.rect(x * CS, y * CS, CS, CS);
+    ctx.fill(); if (vivo) Efeitos.nevoaFumaca(ctx, T_, ehMestre() ? 0.15 : 0.45);
+    
+    if (!ehMestre()) S.tokens.forEach((t) => { if (t.dono === eu.id && !revelado(t.x, t.y)) desenharToken(t, t.id === vez); });
+  }
+  // pincel de névoa
+  if (pincel && pincel.cells.size) { ctx.fillStyle = pincel.on ? 'rgba(23,233,213,.25)' : 'rgba(255,92,138,.25)'; pincel.cells.forEach((c) => { const [x, y] = c.split(',').map(Number); ctx.fillRect(x * CS, y * CS, CS, CS); }); }
+  // token sendo arrastado
+  if (arrasto && arrasto.tok) { const t = arrasto.tok; ctx.globalAlpha = 0.75; desenharToken({ ...t, x: arrasto.wx / CS - 0.5, y: arrasto.wy / CS - 0.5 }, false, true); ctx.globalAlpha = 1; }
+  // efêmeros
+  efs.forEach((e) => {
+    if (e.tipo === 'regua') desenharRegua(e.a, e.b, e.cor || '#FFC857');
+    if (e.tipo === 'ping') { const k = 1 - (e.ate - Date.now()) / 1600; ctx.strokeStyle = e.cor || '#17E9D5'; ctx.lineWidth = 4 / cam.z; ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.arc(e.x, e.y, 10 + k * 60, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+  });
+  if (regua) desenharRegua(regua.a, regua.b, '#FFC857');
+  if (alvoModo) { const a = S.tokens.find((x) => x.id === alvoModo.de); if (a) { const [ax, ay] = centroTok(a); const ag = performance.now(); ctx.save(); ctx.strokeStyle = 'rgba(255,106,61,.9)'; ctx.lineWidth = 3 / cam.z; ctx.setLineDash([12 / cam.z, 8 / cam.z]); ctx.lineDashOffset = -ag / 30; if (miraPos) { ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(miraPos[0], miraPos[1]); ctx.stroke(); } ctx.setLineDash([]); const R = CS * 0.55 * (a.tam || 1) + 4 * Math.sin(ag / 150); ctx.beginPath(); ctx.arc(ax, ay, R, 0, 7); ctx.stroke(); if (miraPos) { ctx.beginPath(); ctx.arc(miraPos[0], miraPos[1], 14, 0, 7); ctx.moveTo(miraPos[0] - 22, miraPos[1]); ctx.lineTo(miraPos[0] + 22, miraPos[1]); ctx.moveTo(miraPos[0], miraPos[1] - 22); ctx.lineTo(miraPos[0], miraPos[1] + 22); ctx.stroke(); } ctx.restore(); precisaDesenhar = true; } }
+  Efeitos.eventosQuadro(ctx, T_); if (Efeitos.temAlgo()) precisaDesenhar = true;
+  ctx.restore();
+}
+function desenharToken(t, vez, livre) {
+  const agora = performance.now(); const fase = (t.id.charCodeAt(t.id.length - 1) || 0) * 0.7; const caido = t.pvMax > 0 && t.pv <= 0;
+  const est = livre ? null : Efeitos.estadoToken(t.id); const resp = livre || caido ? 1 : 1 + (t.pj ? 0.015 : 0.035) * Math.sin(agora / (t.pj ? 900 : 520) + fase);
+  const tam = t.tam || 1, r = CS * tam * 0.43 * resp, cx = (t.x + tam / 2) * CS + (est ? est.dx : 0), cy = (t.y + tam / 2) * CS; const cor = t.cor || corDe(t);
+  if (!t.pj && !caido && !livre) { const a = 0.18 + 0.14 * Math.sin(agora / 520 + fase); const g = ctx.createRadialGradient(cx, cy, r * 0.8, cx, cy, r + 14); g.addColorStop(0, hexA(cor.length === 7 ? cor : '#FF4D6D', a)); g.addColorStop(1, hexA(cor.length === 7 ? cor : '#FF4D6D', 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r + 14, 0, 7); ctx.fill(); }
+  if (vez) { const pul = 0.4 + 0.3 * Math.sin(agora / 260); const g = ctx.createRadialGradient(cx, cy, r, cx, cy, r + 24); g.addColorStop(0, `rgba(255,200,87,${pul})`); g.addColorStop(1, 'rgba(255,200,87,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r + 22, 0, 7); ctx.fill(); }
+  ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.ellipse(cx + 3, cy + 5, r, r * 0.92, 0, 0, 7); ctx.fill();
+  const im = imagem(retratoDe(t));
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip();
+  if (caido) ctx.filter = 'grayscale(1) brightness(.55)';
+  if (im) ctx.drawImage(im, cx - r, cy - r, r * 2, r * 2); else { ctx.fillStyle = cor; ctx.fillRect(cx - r, cy - r, r * 2, r * 2); }
+  ctx.filter = 'none';
+  if (est && est.flash > 0) { ctx.fillStyle = `rgba(255,60,80,${0.55 * est.flash})`; ctx.fillRect(cx - r, cy - r, r * 2, r * 2); }
+  ctx.restore();
+  if (caido) { ctx.strokeStyle = 'rgba(255,77,109,.9)'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx - r * 0.5, cy - r * 0.5); ctx.lineTo(cx + r * 0.5, cy + r * 0.5); ctx.moveTo(cx + r * 0.5, cy - r * 0.5); ctx.lineTo(cx - r * 0.5, cy + r * 0.5); ctx.stroke(); ctx.lineCap = 'butt'; }
+  aroMetal(cx, cy, r, cor, tokSel === t.id, t.oculto, t.pj);
+  const verPV = t.pvMax > 0 && (ehMestre() || t.dono === eu.id || t.pj);
+  if (verPV && !livre) { const f = clamp(t.pv / t.pvMax, 0, 1); const R = r + 4; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke(); ctx.strokeStyle = f > 0.5 ? '#34D399' : f > 0.25 ? '#FFC857' : '#FF5C8A'; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke(); ctx.lineCap = 'butt'; }
+  if (t.conds && t.conds.length && !livre) { ctx.fillStyle = '#FF5C8A'; ctx.strokeStyle = '#12062B'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx + r * 0.75, cy - r * 0.75, 8, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = '800 10px Urbanist, Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(t.conds.length), cx + r * 0.75, cy - r * 0.75 + 0.5); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'; }
+  if (!livre && cam.z > 0.5) { const k = 1 / Math.max(cam.z, 1); ctx.font = `800 ${12 * k}px Nunito Sans, Arial`; ctx.textAlign = 'center'; const nm = (t.nome || '').slice(0, 18); const tw = ctx.measureText(nm).width; const by = cy + r + (verPV ? 9 : 4); ctx.fillStyle = 'rgba(4,16,20,.88)'; rr(ctx, cx - tw / 2 - 7 * k, by, tw + 14 * k, 18 * k, 9 * k); ctx.fill(); ctx.strokeStyle = hexA(cor.length === 7 ? cor : '#17E9D5', 0.7); ctx.lineWidth = 1.2 * k; ctx.stroke(); ctx.fillStyle = '#F7F5FD'; ctx.fillText(nm, cx, by + 13 * k); ctx.textAlign = 'start'; }
+}
+// aro de metal com bisel, filete na cor do token e brilho quando selecionado
+function aroMetal(cx, cy, r, cor, sel, oculto, pj) {
+  const w = Math.max(4, r * 0.15); const cc = cor.length === 7 ? cor : '#17E9D5';
+  if (sel) { const g = ctx.createRadialGradient(cx, cy, r, cx, cy, r + 16); g.addColorStop(0, 'rgba(23,233,213,.75)'); g.addColorStop(1, 'rgba(23,233,213,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r + 16, 0, 7); ctx.fill(); }
+  const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+  if (pj) { g.addColorStop(0, '#F7FAFB'); g.addColorStop(0.35, '#A9B6BD'); g.addColorStop(0.55, '#3E4A51'); g.addColorStop(0.8, '#8E9CA4'); g.addColorStop(1, '#DCE4E8'); }
+  else { g.addColorStop(0, '#F2E2C4'); g.addColorStop(0.35, '#A88A5C'); g.addColorStop(0.55, '#3F3020'); g.addColorStop(0.8, '#8A6F48'); g.addColorStop(1, '#D9C29A'); }
+  ctx.lineWidth = w; ctx.strokeStyle = g; if (oculto) ctx.setLineDash([w * 1.4, w]); ctx.beginPath(); ctx.arc(cx, cy, r - w / 2 + 1, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.beginPath(); ctx.arc(cx, cy, r + 1, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, r - w, 0, 7); ctx.stroke();
+  ctx.lineWidth = 2; ctx.strokeStyle = sel ? '#17E9D5' : cc; ctx.beginPath(); ctx.arc(cx, cy, r - w - 1.5, 0, 7); ctx.stroke();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.arc(cx, cy, r - w / 2 + 1, Math.PI * 1.08, Math.PI * 1.45); ctx.stroke();
+  // rebites
+  if (r > 18) for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4, x = cx + Math.cos(a) * (r - w / 2 + 1), y = cy + Math.sin(a) * (r - w / 2 + 1); const rg = ctx.createRadialGradient(x - 1, y - 1, 0, x, y, w * 0.35); rg.addColorStop(0, '#fff'); rg.addColorStop(1, pj ? '#56636A' : '#5A4630'); ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(x, y, w * 0.3, 0, 7); ctx.fill(); }
+}
+function luminancia(hex) { const h = (hex || '#888').replace('#', ''); const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16); return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; }
+function distPes(a, b) { const dx = Math.abs(Math.floor(b[0] / CS) - Math.floor(a[0] / CS)), dy = Math.abs(Math.floor(b[1] / CS) - Math.floor(a[1] / CS)); return Math.max(dx, dy) * 5; }
+function desenharRegua(a, b, cor) {
+  ctx.strokeStyle = cor; ctx.lineWidth = 3 / cam.z; ctx.setLineDash([10 / cam.z, 6 / cam.z]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+  const txt = distPes(a, b) + ' pés'; ctx.font = `800 ${16 / cam.z}px Urbanist, Arial`; const tw = ctx.measureText(txt).width;
+  ctx.fillStyle = 'rgba(7,2,15,.85)'; ctx.fillRect(b[0] + 10 / cam.z, b[1] - 24 / cam.z, tw + 14 / cam.z, 24 / cam.z); ctx.fillStyle = cor; ctx.fillText(txt, b[0] + 17 / cam.z, b[1] - 7 / cam.z);
+}
+function desenharArea(a, tmp) {
+  const cor = a.cor || '#FF8A3D'; ctx.fillStyle = hexA(cor, tmp ? 0.22 : 0.3); ctx.strokeStyle = cor; ctx.lineWidth = 2 / cam.z;
+  const R = (a.pes / 5) * CS; ctx.beginPath();
+  if (a.tipo === 'circulo') ctx.arc(a.x, a.y, R, 0, 7);
+  else if (a.tipo === 'cone') { const ang = Math.atan2(a.dy, a.dx); const half = Math.atan(0.5); ctx.moveTo(a.x, a.y); ctx.arc(a.x, a.y, R, ang - half, ang + half); ctx.closePath(); }
+  else if (a.tipo === 'linha') { const ang = Math.atan2(a.dy, a.dx), w = CS / 2; const c = Math.cos(ang), s = Math.sin(ang); ctx.moveTo(a.x - s * w, a.y + c * w); ctx.lineTo(a.x - s * w + c * R, a.y + c * w + s * R); ctx.lineTo(a.x + s * w + c * R, a.y - c * w + s * R); ctx.lineTo(a.x + s * w, a.y - c * w); ctx.closePath(); }
+  else if (a.tipo === 'cubo') { const lado = R; ctx.rect(a.x - lado / 2, a.y - lado / 2, lado, lado); }
+  ctx.fill(); ctx.stroke();
+}
+function hexA(hex, a) { const h = hex.replace('#', ''); const n = parseInt(h, 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; }
+
+/* ===================== interação no mapa ===================== */
+let ferramenta = 'mover';
+const opc = { vivoK: 'agua', vivoTam: 2, nevoaOn: true, nevoaTam: 1, areaTipo: 'circulo', areaPes: 20, areaCor: '#FF8A3D' };
+const ponteiros = new Map(); let pinch = null, ultimoToque = 0;
+function tokenEm(wx, wy) {
+  for (let i = S.tokens.length - 1; i >= 0; i--) {
+    const t = S.tokens[i]; if (!tokenVisivel(t)) continue; const tam = t.tam || 1;
+    if (wx >= t.x * CS && wx < (t.x + tam) * CS && wy >= t.y * CS && wy < (t.y + tam) * CS) return t;
+  }
+  return null;
+}
+function passa(x, y) { if (!MAS) return true; const v = MAS.g[y * MAS.W + x]; if (v === 2) return !!(S.portas || {})[x + ',' + y]; return andavel(v); }
+function podeMover(t) { return ehMestre() || t.dono === eu.id; }
+function addVivo(wx, wy) {
+  const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const r = opc.vivoTam * CS * 0.5; const ult = pincelVivo.pts[pincelVivo.pts.length - 1];
+  if (ult && Math.hypot(ult.u * mw - wx, ult.v * mh - wy) < r * 0.35) return;
+  pincelVivo.pts.push({ k: opc.vivoK, u: +(wx / mw).toFixed(4), v: +(wy / mh).toFixed(4), r: +(r / mw).toFixed(4) }); pedirDesenho();
+}
+function celulasPincel(wx, wy) {
+  const cx = Math.floor(wx / CS), cy = Math.floor(wy / CS), r = Math.floor((opc.nevoaTam - 1) / 2); const out = [];
+  for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (x >= 0 && y >= 0 && x < S.mapa.cols && y < S.mapa.rows) out.push(x + ',' + y);
+  return out;
+}
+function ligarMapa() {
+  cv.addEventListener('pointerdown', (e) => {
+    cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z, c: mundo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) }; arrasto = null; regua = null; pincel = null; areaTmp = null; return; }
+    if (!S || S.mapa.tipo === 'vazio') return;
+    const [wx, wy] = mundo(e.offsetX, e.offsetY);
+    const agora = Date.now(); if (agora - ultimoToque < 320) { mandarEfemero({ tipo: 'ping', x: wx, y: wy, cor: corMinha() }); ultimoToque = 0; return; } ultimoToque = agora;
+    if (alvoModo) { const alvo = tokenEm(wx, wy); const m = alvoModo; cancelarAlvo(); if (alvo && alvo.id !== m.de) { dispararFx(m.de, alvo.id, m.fx); if (m.aoAcertar) m.aoAcertar(alvo); } else toast('Ataque cancelado.'); return; }
+    if (ferramenta === 'regua') { regua = { a: [wx, wy], b: [wx, wy] }; return; }
+    if (ferramenta === 'vivo' && ehMestre()) { pincelVivo = { pts: [] }; addVivo(wx, wy); return; }
+    if (ferramenta === 'nevoa' && ehMestre()) {
+      if (opc.nevoaTam === 'sala') { const sala = MAS && MAS.salas.find((s) => wx >= s.x * CS && wx < (s.x + s.w) * CS && wy >= s.y * CS && wy < (s.y + s.h) * CS); if (sala) { const cells = []; for (let y = sala.y - 1; y <= sala.y + sala.h; y++) for (let x = sala.x - 1; x <= sala.x + sala.w; x++) cells.push(x + ',' + y); fazer({ k: 'nevoa', cells, on: opc.nevoaOn }); } else toast('Toque dentro de uma sala.'); return; }
+      pincel = { on: opc.nevoaOn, cells: new Set(celulasPincel(wx, wy)) }; pedirDesenho(); return;
+    }
+    if (ferramenta === 'area') { areaTmp = { id: uid(), tipo: opc.areaTipo, pes: opc.areaPes, cor: opc.areaCor, x: wx, y: wy, dx: 1, dy: 0, dono: eu.id }; if (opc.areaTipo === 'circulo' || opc.areaTipo === 'cubo') { const c = [Math.round(wx / CS) * CS, Math.round(wy / CS) * CS]; areaTmp.x = c[0]; areaTmp.y = c[1]; } pedirDesenho(); return; }
+    const t = tokenEm(wx, wy);
+    if (!t && MAS && (ferramenta === 'mover' || ferramenta === 'criatura')) { const px = Math.floor(wx / CS), py = Math.floor(wy / CS); if (px >= 0 && py >= 0 && px < MAS.W && py < MAS.H && MAS.g[py * MAS.W + px] === 2 && (ehMestre() || revelado(px, py))) { const c = px + ',' + py; fazer({ k: 'porta', c, v: !(S.portas || {})[c] }); return; } }
+    if (t) { selecionarToken(t.id); if (podeMover(t)) { arrasto = { tok: t, wx, wy, moveu: false }; return; } }
+    else selecionarToken(null);
+    arrasto = { pan: true, sx: e.offsetX, sy: e.offsetY, cx: cam.x, cy: cam.y };
+  });
+  cv.addEventListener('pointermove', (e) => { if (alvoModo) { miraPos = mundo(e.offsetX, e.offsetY); pedirDesenho(); } });
+  cv.addEventListener('pointermove', (e) => {
+    if (!ponteiros.has(e.pointerId)) return; ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (pinch && ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); cam.z = clamp(pinch.z * d / pinch.d, 0.2, 3); const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; cam.x = pinch.c[0] - mx / cam.z; cam.y = pinch.c[1] - my / cam.z; pedirDesenho(); return; }
+    const [wx, wy] = mundo(e.offsetX, e.offsetY);
+    if (regua) { regua.b = [wx, wy]; pedirDesenho(); return; }
+    if (pincel) { celulasPincel(wx, wy).forEach((c) => pincel.cells.add(c)); pedirDesenho(); return; }
+    if (pincelVivo) { addVivo(wx, wy); return; }
+    if (areaTmp) { areaTmp.dx = wx - areaTmp.x; areaTmp.dy = wy - areaTmp.y; if (Math.hypot(areaTmp.dx, areaTmp.dy) < 1) { areaTmp.dx = 1; areaTmp.dy = 0; } pedirDesenho(); return; }
+    if (!arrasto) return;
+    if (arrasto.pan) { cam.x = arrasto.cx - (e.offsetX - arrasto.sx) / cam.z; cam.y = arrasto.cy - (e.offsetY - arrasto.sy) / cam.z; pedirDesenho(); return; }
+    if (arrasto.tok) { arrasto.wx = wx; arrasto.wy = wy; arrasto.moveu = true; pedirDesenho(); }
+  });
+  const fim = (e) => {
+    ponteiros.delete(e.pointerId); if (pinch) { if (ponteiros.size < 2) pinch = null; return; }
+    if (regua) { if (distPes(regua.a, regua.b) > 0) mandarEfemero({ tipo: 'regua', a: regua.a, b: regua.b, cor: corMinha() }); regua = null; pedirDesenho(); return; }
+    if (pincelVivo) { const s_ = pincelVivo.pts; pincelVivo = null; if (s_.length) fazer({ k: 'vivoAdd', s: s_ }); pedirDesenho(); return; }
+    if (pincel) { const cells = [...pincel.cells]; const on = pincel.on; pincel = null; if (cells.length) fazer({ k: 'nevoa', cells, on }); return; }
+    if (areaTmp) { const a = areaTmp; areaTmp = null; fazer({ k: 'areaAdd', a }); if (opc.magia) { const mg = opc.magia; opc.magia = null; mg.rolarDano(); if (mg.m.cd) toast(`${mg.m.n}: teste de ${NOME_ATR[mg.m.cd[0]]} CD ${mg.cj.cd} para quem está na área`); ferramenta = 'mover'; montarFerramentas(); } return; }
+    if (arrasto && arrasto.tok && arrasto.moveu) {
+      const t = arrasto.tok, tam = t.tam || 1; let x = Math.floor(arrasto.wx / CS - (tam - 1) / 2), y = Math.floor(arrasto.wy / CS - (tam - 1) / 2);
+      x = clamp(x, 0, S.mapa.cols - tam); y = clamp(y, 0, S.mapa.rows - tam);
+      if (MAS && !ehMestre() && !passa(x, y)) toast(MAS.g[y * MAS.W + x] === 2 ? 'A porta está fechada. Toque nela para abrir.' : 'Esse espaço está bloqueado.');
+      else fazer({ k: 'tokMove', id: t.id, x, y });
+    }
+    arrasto = null; pedirDesenho();
+  };
+  cv.addEventListener('pointerup', fim); cv.addEventListener('pointercancel', fim);
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); const [wx, wy] = mundo(e.offsetX, e.offsetY); cam.z = clamp(cam.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12), 0.2, 3); cam.x = wx - e.offsetX / cam.z; cam.y = wy - e.offsetY / cam.z; pedirDesenho(); }, { passive: false });
+  new ResizeObserver(redimensionar).observe($('#palco'));
+}
+function zoom(f) { const cx = W / 2, cy = H / 2; const [wx, wy] = mundo(cx, cy); cam.z = clamp(cam.z * f, 0.2, 3); cam.x = wx - cx / cam.z; cam.y = wy - cy / cam.z; pedirDesenho(); }
+function corMinha() { const f = Object.values(S.fichas).find((x) => x.dono === eu.id); return ehMestre() ? '#FFB547' : (f && f.cor) || '#17E9D5'; }
+
+/* ===================== UI da mesa ===================== */
+const ICON = {
+  vivo: '<path d="M2 8c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5 0"/><path d="M2 13c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5 0"/><path d="M12 22c-3 0-5-2-5-4.5 0-2 1.5-3 2.5-4.5.5 1.5 1.5 2 2.5 2 0-1.5.5-3 2-4 .5 2 3 3.5 3 6.5 0 2.5-2 4.5-5 4.5z"/>',
+  mover: '<path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/>',
+  regua: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
+  nevoa: '<path d="M4 15h13a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 4 15z"/><path d="M5 19h12"/>',
+  area: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',
+  monstro: '<path d="M12 3c4 0 7 3 7 7v6l-2 2-2-2-2 2-2-2-2 2-2-2v-6c0-4 3-7 7-7z"/><circle cx="9.5" cy="10" r="1"/><circle cx="14.5" cy="10" r="1"/>',
+  centro: '<path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/>',
+  mapa: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+  fichas: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  combate: '<path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/>',
+  dados: '<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M3 7l9 5 9-5"/>',
+  mais: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  notas: '<path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8 11h8M8 15h8M8 19h5"/>',
+  magias: '<path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M19 15l1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
+  mesa: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+};
+const svg = (n) => `<svg viewBox="0 0 24 24">${ICON[n]}</svg>`;
+let aba = 'mesa';
+const ICO_SOM = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>', ICO_MUDO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+function montarMesa() {
+  $('#entrada').classList.add('oculto'); const el = $('#mesa'); el.classList.remove('oculto');
+  el.innerHTML = `
+  <header id="topo">
+    <div class="marca"><svg viewBox="0 0 813 807"><use href="#simb"/></svg></div>
+    <div class="nome-mesa" id="nomeMesa"></div>
+    ${MESA.solo ? '' : `<button class="cod" id="btCod" title="Copiar convite">${esc(MESA.codigo)}</button>`}
+    <div class="on" id="conexao"><i></i><span></span></div>
+    <div class="esp"></div>
+    <span class="papel ${ehMestre() ? '' : 'j'}">${MESA.solo ? 'Solo' : ehMestre() ? 'Mestre' : 'Jogador'}</span>
+    <button class="btn peq" id="btSom" title="Ligar ou desligar o som" aria-label="Som">${Som.mudo ? ICO_MUDO : ICO_SOM}</button>
+    <button class="btn peq" id="btSair">Sair</button>
+  </header>
+  <main id="palco">
+    <canvas id="cv"></canvas>
+    <div id="ferr"></div>
+    <div id="opcFerr" class="oculto"></div>
+    <div id="vez" class="oculto"></div>
+    <div id="tokInfo" class="oculto"></div>
+    <div id="vazioMapa" class="oculto"></div>
+    <div id="barraTok"></div>
+    <div id="zoomBox"><button class="btn peq" id="zMenos">−</button><button class="btn peq" id="zMais">+</button></div>
+  </main>
+  <aside id="painel" class="fechado">
+    <nav id="abas"></nav>
+    <div id="conteudo"></div>
+  </aside>
+  <nav id="navMob"></nav>`;
+  cv = $('#cv'); ctx = cv.getContext('2d'); redimensionar(); ligarMapa();
+  $('#zMenos').onclick = () => zoom(1 / 1.25); $('#zMais').onclick = () => zoom(1.25);
+  $('#btSair').onclick = sair;
+  $('#btSom').onclick = () => { const m_ = Som.alternar(); $('#btSom').innerHTML = m_ ? ICO_MUDO : ICO_SOM; if (!m_) Som.clack(); };
+  if ($('#btCod')) $('#btCod').onclick = copiarConvite;
+  montarFerramentas(); montarAbas(); atualizarTudo('tudo'); marcarConexao();
+  if (window.innerWidth > 900) $('#painel').classList.remove('fechado');
+}
+function copiarConvite() {
+  const url = location.origin + location.pathname + '#' + MESA.codigo;
+  const txt = `Entre na minha mesa no Runa: ${url} (código ${MESA.codigo})`;
+  (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Convite copiado.')).catch(() => modal(`<h3>Convite</h3><p class="mut">Copie e envie aos jogadores:</p><textarea readonly>${esc(txt)}</textarea><button class="btn" onclick="fecharModal()">Fechar</button>`));
+}
+function montarFerramentas() {
+  const f = [['mover', 'Mover e selecionar'], ['regua', 'Medir distância'], ['area', 'Área de magia']];
+  if (ehMestre()) f.push(['nevoa', 'Névoa de guerra'], ['vivo', 'Animar o mapa: água, lava, fogo']);
+  let h = f.map(([n, d]) => `<button class="fb ${ferramenta === n ? 'on' : ''}" data-f="${n}">${svg(n)}<span class="dica">${d}</span></button>`).join('');
+  h += '<div class="sep"></div>';
+  if (ehMestre()) h += `<button class="fb ${ferramenta === 'criatura' ? 'on' : ''}" id="fbMonstro">${svg('monstro')}<span class="dica">Adicionar criatura</span></button>`;
+  h += `<button class="fb" id="fbCentro">${svg('centro')}<span class="dica">Enquadrar mapa</span></button>`;
+  $('#ferr').innerHTML = h;
+  $$('#ferr [data-f]').forEach((b) => (b.onclick = () => { ferramenta = b.dataset.f; montarFerramentas(); montarOpcoes(); }));
+  if ($('#fbMonstro')) $('#fbMonstro').onclick = () => { ferramenta = 'criatura'; montarFerramentas(); editarCriatura(null); };
+  $('#fbCentro').onclick = centralizar;
+  montarOpcoes();
+}
+function montarOpcoes() {
+  const o = $('#opcFerr'); let h = '';
+  if (ferramenta === 'nevoa' && ehMestre()) {
+    h = `<label style="margin:0"><input type="checkbox" id="oNevAt" ${S.nevoa.ativa ? 'checked' : ''} style="width:auto"> Névoa ligada</label>
+      <select id="oNevModo"><option value="1" ${opc.nevoaOn ? 'selected' : ''}>Revelar</option><option value="0" ${!opc.nevoaOn ? 'selected' : ''}>Esconder</option></select>
+      <select id="oNevTam"><option value="1">Pincel 1</option><option value="3">Pincel 3</option><option value="5">Pincel 5</option>${MAS ? '<option value="sala">Sala inteira</option>' : ''}</select>
+      <label style="margin:0"><input type="checkbox" id="oNevAuto" ${S.nevoa.auto !== false ? 'checked' : ''} style="width:auto"> Revelar ao entrar na sala</label><button class="btn peq" id="oRevTudo">Revelar tudo</button><button class="btn peq" id="oCobTudo">Cobrir tudo</button>`;
+  } else if (ferramenta === 'area') {
+    h = `<select id="oAreaT"><option value="circulo">Esfera (raio)</option><option value="cone">Cone</option><option value="linha">Linha</option><option value="cubo">Cubo</option></select>
+      <input type="number" id="oAreaP" min="5" step="5" value="${opc.areaPes}"> <span class="mut">pés</span>
+      <input type="color" id="oAreaC" value="${opc.areaCor}" style="width:42px;padding:2px;height:34px">
+      <button class="btn peq" id="oAreaL">${ehMestre() ? 'Limpar áreas' : 'Apagar as minhas'}</button>`;
+  } else if (ferramenta === 'vivo' && ehMestre()) {
+    h = `<div class="pilulas vivo-k">${Object.keys(Vivo.NOMES).map((k) => `<button data-vk="${k}" class="${opc.vivoK === k ? 'on' : ''}" style="--c:${Vivo.COR[k]}"><i></i>${Vivo.NOMES[k]}</button>`).join('')}</div>
+      <select id="oVivoTam">${[[1, 'Pincel fino'], [2, 'Pincel médio'], [4, 'Pincel grosso'], [8, 'Pincel enorme']].map(([v, n]) => `<option value="${v}" ${opc.vivoTam === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <button class="btn peq" id="oVivoL">Limpar animações</button><span class="mut">Pinte sobre o rio, a lava ou a fogueira do mapa.</span>`;
+  } else if (ferramenta === 'regua') h = '<span class="mut">Arraste para medir. Toque duas vezes em qualquer ferramenta para marcar um ponto para todos.</span>';
+  o.innerHTML = h; o.classList.toggle('oculto', !h);
+  if (ferramenta === 'nevoa' && ehMestre()) {
+    $('#oNevTam').value = String(opc.nevoaTam);
+    $('#oNevAt').onchange = (e) => { fazer({ k: 'nevoaAtiva', v: e.target.checked }); };
+    $('#oNevModo').onchange = (e) => (opc.nevoaOn = e.target.value === '1');
+    $('#oNevTam').onchange = (e) => (opc.nevoaTam = e.target.value === 'sala' ? 'sala' : +e.target.value);
+    $('#oNevAuto').onchange = (e) => fazer({ k: 'nevoaAuto', v: e.target.checked });
+    $('#oRevTudo').onclick = () => fazer({ k: 'nevoaTudo', on: true });
+    $('#oCobTudo').onclick = () => fazer({ k: 'nevoaTudo', on: false });
+  }
+  if (ferramenta === 'vivo' && ehMestre()) {
+    $$('[data-vk]', o).forEach((b) => (b.onclick = () => { opc.vivoK = b.dataset.vk; $$('[data-vk]', o).forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#oVivoTam').onchange = (e) => (opc.vivoTam = +e.target.value);
+    $('#oVivoL').onclick = () => confirmar('Remover todas as animações pintadas neste mapa?', () => fazer({ k: 'vivoLimpar' }), 'Limpar');
+  }
+  if (ferramenta === 'area') {
+    $('#oAreaT').value = opc.areaTipo; $('#oAreaT').onchange = (e) => (opc.areaTipo = e.target.value);
+    $('#oAreaP').onchange = (e) => (opc.areaPes = Math.max(5, +e.target.value || 5)); $('#oAreaC').oninput = (e) => (opc.areaCor = e.target.value);
+    $('#oAreaL').onclick = () => { if (ehMestre()) fazer({ k: 'areasLimpar' }); else S.areas.filter((a) => a.dono === eu.id).forEach((a) => fazer({ k: 'areaDel', id: a.id })); };
+  }
+}
+/* ===================== ataques e efeitos entre tokens ===================== */
+const FX_LISTA = [['corte', 'Corte'], ['estocada', 'Estocada'], ['impacto', 'Impacto'], ['flecha', 'Flecha'], ['raio', 'Raio'], ['fogo', 'Fogo'], ['gelo', 'Gelo'], ['acido', 'Ácido'], ['sombra', 'Sombra'], ['luz', 'Luz'], ['cura', 'Cura']];
+const ICO_FX = { corte: 'M4 20 20 4M14 4h6v6', estocada: 'M3 21 17 7M15 3l6 6-3 1-4-4z', impacto: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6', flecha: 'M3 21 19 5M14 5h5v5M3 21l1-4M3 21l4-1', raio: 'M13 2 4 14h7l-1 8 9-12h-7z', fogo: 'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z', gelo: 'M12 2v20M2 12h20M5 5l14 14M19 5 5 19', acido: 'M12 3c3 4 6 8 6 11a6 6 0 0 1-12 0c0-3 3-7 6-11z', sombra: 'M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z', luz: 'M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', cura: 'M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-3 4.5 4.5 0 0 1 8 3c0 6-8 11-8 11zM12 9v6M9 12h6', arcano: 'M12 2l2.5 6.5L21 9l-5 4.5L17.5 21 12 17l-5.5 4L8 13.5 3 9l6.5-.5z' };
+const svgFx = (k) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICO_FX[k]}"/></svg>`;
+function fxDeAtaque(nome, dano) {
+  const d = (dano || '').toLowerCase(), n = (nome || '').toLowerCase();
+  if (d.includes('fogo')) return 'fogo'; if (d.includes('frio')) return 'gelo'; if (d.includes('elétr')) return 'raio'; if (d.includes('áci') || d.includes('veneno')) return 'acido';
+  if (d.includes('necr') || d.includes('psíq')) return 'sombra'; if (d.includes('radi')) return 'luz';
+  if (/arco|besta|dardo|azagaia|funda|arremess|espinho|ferrão/.test(n)) return 'flecha';
+  if (d.includes('cortante')) return 'corte'; if (d.includes('perfurante')) return 'estocada'; return 'impacto';
+}
+let alvoModo = null, miraPos = null; // {de, fx, rotulo, aoAcertar}
+function pedirAlvo(t, fx, rotulo, aoAcertar) { alvoModo = { de: t.id, fx, rotulo, aoAcertar }; if (cv) cv.style.cursor = 'crosshair'; toast(`${rotulo}: toque no alvo`); pedirDesenho(); }
+function cancelarAlvo() { alvoModo = null; miraPos = null; if (cv) cv.style.cursor = ''; pedirDesenho(); }
+function centroTok(t) { const tam = t.tam || 1; return [(t.x + tam / 2) * CS, (t.y + tam / 2) * CS]; }
+function tocarFx(deId, paraId, fx) {
+  const a = S.tokens.find((x) => x.id === deId), b = S.tokens.find((x) => x.id === paraId); if (!a || !b) return;
+  if (!ehMestre() && !tokenVisivel(b) && !tokenVisivel(a)) return;
+  const [ax, ay] = centroTok(a), [bx, by] = centroTok(b); Efeitos.ataque(fx, ax, ay, bx, by, b.tam || 1); Som.fx(fx);
+  setTimeout(() => { if (fx !== 'cura') Efeitos.registrar({ tipo: 'tremor', id: b.id, dur: 420, cor: (Efeitos.PAL_FX[fx] || ['#fff', '#FF4D6D'])[1] }); Som.fx(fx, 'acerto'); pedirDesenho(); }, Efeitos.fxImpactoEm(fx));
+  pedirDesenho();
+}
+function dispararFx(deId, paraId, fx) { tocarFx(deId, paraId, fx); rede.enviar({ t: 'eph', e: { tipo: 'fx', fx, a: deId, b: paraId }, de: eu.id }); }
+let tiPos = ls.get('runa_tipos', null);
+function posicionarTokInfo(box) {
+  if (!tiPos) { box.style.left = box.style.top = ''; box.style.right = box.style.bottom = ''; return; }
+  const P = $('#palco').getBoundingClientRect(); const x = clamp(tiPos[0], 0, Math.max(0, P.width - box.offsetWidth)), y = clamp(tiPos[1], 0, Math.max(0, P.height - 60));
+  box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto';
+}
+function arrastavel(box) {
+  const alvo = $$('.ti-alca, .ti-cab', box);
+  alvo.forEach((el) => (el.onpointerdown = (e) => {
+    if (e.target.closest('button')) return; e.preventDefault(); const P = $('#palco').getBoundingClientRect(); const r = box.getBoundingClientRect(); const ox = e.clientX - r.left, oy = e.clientY - r.top;
+    box.classList.add('arrastando'); el.setPointerCapture(e.pointerId);
+    el.onpointermove = (ev) => { tiPos = [ev.clientX - P.left - ox, ev.clientY - P.top - oy]; posicionarTokInfo(box); };
+    el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; box.classList.remove('arrastando'); ls.set('runa_tipos', tiPos); };
+  }));
+  const alca = $('.ti-alca', box); if (alca) alca.ondblclick = () => { tiPos = null; ls.set('runa_tipos', null); posicionarTokInfo(box); };
+}
+function selecionarToken(id) { tokSel = id; mostrarTokInfo(); marcarBarraTok(); pedirDesenho(); }
+function montarBarraTok() {
+  const el = $('#barraTok'); if (!el || !S) return; const lista = S.mapa.tipo === 'vazio' ? [] : S.tokens.filter((t) => ehMestre() || t.dono === eu.id || (tokenVisivel(t) && (t.pj || revelado(Math.floor(t.x), Math.floor(t.y)))));
+  const chave = lista.map((t) => t.id + (t.img || '') + (t.pv > 0) + t.nome).join('|') + ehMestre(); if (el.dataset.k === chave) return marcarBarraTok(); el.dataset.k = chave;
+  if (!lista.length && !ehMestre()) { el.classList.add('oculto'); return; } el.classList.remove('oculto');
+  el.innerHTML = lista.map((t) => `<button class="bt-tok ${t.pj ? 'pj' : 'cr'} ${t.pvMax > 0 && t.pv <= 0 ? 'caido' : ''}" data-bt="${t.id}" title="${esc(t.nome)}"><img src="${esc(retratoDe(t))}" alt=""><span>${esc((t.nome || '').slice(0, 12))}</span></button>`).join('') + (ehMestre() ? `<button class="bt-tok mais" id="btNovaCr" title="Adicionar criatura"><i>+</i><span>Criatura</span></button>` : '');
+  $$('[data-bt]', el).forEach((b) => (b.onclick = () => { const t = S.tokens.find((x) => x.id === b.dataset.bt); if (!t) return; selecionarToken(t.id); const [x, y] = centroTok(t); cam.x = x - W / 2 / cam.z; cam.y = y - H / 2 / cam.z; pedirDesenho(); }));
+  if ($('#btNovaCr')) $('#btNovaCr').onclick = () => editarCriatura();
+  marcarBarraTok();
+}
+function marcarBarraTok() { $$('#barraTok [data-bt]').forEach((b) => b.classList.toggle('on', b.dataset.bt === tokSel)); }
+function mostrarTokInfo() {
+  const box = $('#tokInfo'); const t = S && S.tokens.find((x) => x.id === tokSel);
+  if (!t) { box.classList.add('oculto'); return; }
+  const verPV = t.pvMax > 0 && (ehMestre() || t.dono === eu.id || t.pj);
+  const f = t.pvMax ? clamp(t.pv / t.pvMax, 0, 1) : 0; const b = t.ref && BESTIARIO.find((x) => x.i === t.ref);
+  let h = `<div class="ti-alca" title="Arraste para mover"><i></i></div><div class="ti-cab"><img src="${esc(retratoDe(t))}" alt="" style="border-color:${esc(t.cor || corDe(t))}"><div><h4>${esc(t.nome)}</h4><small>${t.pj ? esc(t.classe || 'Personagem') : esc([b ? b.tn : '', t.tipo || 'criatura', b ? 'ND ' + b.nd : ''].filter(Boolean).join(' · '))}</small></div><button class="btn peq" id="tiX">✕</button></div>`;
+  if (verPV) h += `<div class="pv"><div class="barra"><i style="width:${f * 100}%;background:${f > 0.5 ? 'var(--ok)' : f > 0.25 ? 'var(--ouro)' : 'var(--perigo)'}"></i></div><b>${t.pv}/${t.pvMax} PV</b></div>`;
+  if (t.ca && (ehMestre() || t.pj)) h += `<div class="mut">CA ${t.ca}${t.oculto ? ' · oculta dos jogadores' : ''}</div>`;
+  if (t.conds && t.conds.length) h += `<div class="chips">${t.conds.map((c) => `<span class="chip c">${esc(c)}</span>`).join('')}</div>`;
+  const podeEditarPV = ehMestre() || t.dono === eu.id;
+  if (podeEditarPV && t.pvMax) h += `<div class="linha2"><button class="btn peq x" data-pv="-5">−5</button><button class="btn peq x" data-pv="-1">−1</button><button class="btn peq" data-pv="1">+1</button><button class="btn peq" data-pv="5">+5</button></div>`;
+  if (ehMestre() && b && b.at.length) h += `<div class="ataques">${b.at.map((a, i) => `<button class="atq" data-at="${i}"><b>${esc(a[0])}</b><span>${sinal(a[1])} · ${esc(a[2])}</span></button>`).join('')}</div>`;
+  const fT = fichaDoToken(t); if (fT && podeMover(t) && (fT.magias || []).length) h += `<div class="fxs-t">Magias</div><div class="mg-fic-l ti">${(fT.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l).map((m) => `<button class="mgb" data-tmg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>`;
+  if (podeMover(t)) h += `<div class="fxs-t">Atacar ou lançar efeito</div><div class="fxs">${FX_LISTA.map(([k, n]) => `<button class="fxb fx-${k}" data-fx="${k}" title="${n}">${svgFx(k)}<span>${n}</span></button>`).join('')}</div>`;
+  if (t.fichaId) h += `<button class="btn peq" id="tiFicha">Abrir ficha</button>`;
+  else if (ehMestre()) h += `<div class="linha2"><button class="btn peq" id="tiEd">Editar</button><button class="btn peq x" id="tiDel">Remover</button></div>`;
+  box.innerHTML = h; box.classList.remove('oculto'); posicionarTokInfo(box); arrastavel(box);
+  $('#tiX').onclick = () => selecionarToken(null);
+  $$('[data-pv]', box).forEach((bt) => (bt.onclick = () => ajustarPV(t, +bt.dataset.pv)));
+  $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = b.at[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); rolar(`1d20${sinal(a[1])}`, { rotulo: `${t.nome} · ${a[0]} → ${alvo.nome} (ataque)` }); const d = (a[2].match(/\d+d\d+(?:\s*[+-]\s*\d+)?/g) || []).map((x) => x.replace(/\s/g, '')).join('+'); if (d) setTimeout(() => rolar(d, { rotulo: `${t.nome} · ${a[0]} (dano)`, semAnim: true }), 250); }); }));
+  $$('[data-fx]', box).forEach((bt) => (bt.onclick = () => pedirAlvo(t, bt.dataset.fx, bt.title)));
+  $$('[data-tmg]', box).forEach((bt) => (bt.onclick = () => { const m = magiaPor(bt.dataset.tmg); lancarMagia(m, m.l, t); }));
+  if ($('#tiFicha')) $('#tiFicha').onclick = () => { abrirAba('fichas'); fichaAberta = t.fichaId; renderAba(); };
+  if ($('#tiEd')) $('#tiEd').onclick = () => editarCriatura(t);
+  if ($('#tiDel')) $('#tiDel').onclick = () => { fazer({ k: 'tokDel', id: t.id }); selecionarToken(null); };
+}
+function ajustarPV(t, d) {
+  if (t.fichaId) { const f = { ...S.fichas[t.fichaId] }; f.pv = clamp((+f.pv || 0) + d, 0, +f.pvMax || 999); fazer({ k: 'ficha', f }); }
+  else fazer({ k: 'tokSet', t: { id: t.id, pv: clamp((+t.pv || 0) + d, 0, +t.pvMax || 999) } });
+}
+const TIPOS = ['fera', 'humanoide', 'dragão', 'monstruosidade', 'corruptor', 'morto-vivo', 'elemental', 'gigante', 'enxame', 'constructo', 'planta', 'fada', 'celestial', 'aberração', 'gosma'];
+function colocarCriaturas(base, q, oculto) {
+  const [cx, cy] = mundo(W / 2, H / 2).map((v) => Math.floor(v / CS));
+  for (let i = 0; i < q; i++) { const [x, y] = celulaLivre(cx, cy); fazer({ k: 'tokSet', t: { ...base, id: uid(), pv: base.pvMax, nome: q > 1 ? `${base.nome} ${i + 1}` : base.nome, x, y, dono: null, oculto } }); }
+}
+function editarCriatura(t) {
+  const novo = !t;
+  t = t || { id: uid(), nome: '', tipo: 'humanoide', pv: 10, pvMax: 10, ca: 12, ini: 0, tam: 1, oculto: false, img: null };
+  let modo = novo ? 'b' : 'p', escolhido = null, imgNova = t.img || null;
+  modal(`<div class="cab"><h3>${novo ? 'Adicionar criatura' : 'Editar criatura'}</h3><button class="btn peq" onclick="fecharModal()">✕</button></div>
+    ${novo ? '<div class="pilulas"><button data-md="b" class="on">Bestiário do SRD</button><button data-md="p">Criatura personalizada</button></div>' : ''}
+    <div id="cB" class="${novo ? '' : 'oculto'} sec">
+      <div class="linha2"><input id="bBusca" placeholder="Buscar: goblin, lobo, dragão…"><select id="bTipo" style="flex:none;width:150px"><option value="">Todos os tipos</option>${TIPOS.map((x) => `<option>${x}</option>`).join('')}</select></div>
+      <div class="bl" id="bLista"></div><div id="bPrev"></div>
+    </div>
+    <div id="cP" class="${novo ? 'oculto' : ''} sec">
+      <div class="ti-cab"><img id="cImgV" src="${esc(retratoDe(t))}" alt=""><div class="linha2"><button class="btn peq" id="cImg">Trocar imagem</button><button class="btn peq" id="cImgP">Usar emblema</button></div></div>
+      <div><label>Nome</label><input id="cNome" value="${esc(t.nome)}" placeholder="Ex.: Guardião da cripta"></div>
+      <div class="grade2"><div><label>Tipo</label><select id="cTipo">${TIPOS.map((x) => `<option ${x === t.tipo ? 'selected' : ''}>${x}</option>`).join('')}</select></div><div><label>Tamanho</label><select id="cTam"><option value="1">Médio ou menor</option><option value="2">Grande (2×2)</option><option value="3">Enorme (3×3)</option><option value="4">Imenso (4×4)</option></select></div></div>
+      <div class="grade3"><div><label>PV</label><input id="cPV" type="number" value="${t.pvMax || 0}"></div><div><label>CA</label><input id="cCA" type="number" value="${t.ca || 10}"></div><div><label>Bônus inic.</label><input id="cIni" type="number" value="${t.ini || 0}"></div></div>
+    </div>
+    <div class="grade2">${novo ? '<div><label>Quantidade</label><input id="cQtd" type="number" min="1" max="20" value="1"></div>' : '<div></div>'}<label class="ck-l"><input id="cOc" type="checkbox" ${t.oculto ? 'checked' : ''}> Oculta dos jogadores</label></div>
+    <button class="btn p" id="cOk">${novo ? 'Colocar no mapa' : 'Salvar'}</button>`, (m) => {
+    $('#cTam', m).value = String(t.tam || 1);
+    const trocaModo = (md) => { modo = md; $$('[data-md]', m).forEach((b) => b.classList.toggle('on', b.dataset.md === md)); $('#cB', m).classList.toggle('oculto', md !== 'b'); $('#cP', m).classList.toggle('oculto', md !== 'p'); };
+    $$('[data-md]', m).forEach((b) => (b.onclick = () => trocaModo(b.dataset.md)));
+    const prev = () => { const v = $('#cImgV', m); v.src = imgNova || urlRetrato($('#cTipo', m).value, 'tipo'); };
+    $('#cTipo', m).onchange = prev;
+    $('#cImg', m).onclick = async () => { const u = await escolherImagemRetrato(); if (u) { imgNova = u; prev(); } };
+    $('#cImgP', m).onclick = () => { imgNova = null; prev(); };
+    const lista = () => {
+      const q = $('#bBusca', m).value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); const tp = $('#bTipo', m).value;
+      const sem = (x) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+      const r = BESTIARIO.filter((b) => (!tp || b.t === tp) && (!q || sem(b.n).includes(q) || sem(b.en).includes(q))).slice(0, 60);
+      $('#bLista', m).innerHTML = r.map((b) => `<button class="bi ${escolhido && escolhido.i === b.i ? 'on' : ''}" data-b="${b.i}"><img src="${esc(urlRetrato(b.t, 'tipo'))}" alt=""><span><b>${esc(b.n)}</b><small>${esc(b.t)} · ND ${b.nd} · ${b.pv} PV · CA ${b.ca}</small></span></button>`).join('') || '<p class="mut">Nada encontrado. Use a aba Criatura personalizada.</p>';
+      $$('[data-b]', m).forEach((bt) => (bt.onclick = () => { escolhido = BESTIARIO.find((x) => x.i === bt.dataset.b); $$('[data-b]', m).forEach((x) => x.classList.toggle('on', x === bt)); mostrarPrev(); }));
+    };
+    const mostrarPrev = () => {
+      const b = escolhido; if (!b) { $('#bPrev', m).innerHTML = ''; return; }
+      $('#bPrev', m).innerHTML = `<div class="prev"><div class="ti-cab"><img src="${esc(urlRetrato(b.t, 'tipo'))}" alt=""><div><h4>${esc(b.n)}</h4><small>${esc(b.tn)} · ${esc(b.t)} · ND ${b.nd} (${b.xp} XP)${b.n !== b.en ? ' · ' + esc(b.en) : ''}</small></div></div>
+        <div class="mini-atr">${['FOR', 'DES', 'CON', 'INT', 'SAB', 'CAR'].map((n, i) => `<span><small>${n}</small><b>${b.atr[i]}</b><em>${sinal(mod(b.atr[i]))}</em></span>`).join('')}</div>
+        <div class="mut">PV ${b.pv} (${esc(b.dv)}) · CA ${b.ca} · Iniciativa ${sinal(b.ini)}</div>
+        ${b.at.length ? `<div class="ataques">${b.at.map((a) => `<div class="atq"><b>${esc(a[0])}</b><span>${sinal(a[1])} · ${esc(a[2])}</span></div>`).join('')}</div>` : ''}</div>`;
+    };
+    if (novo) { $('#bBusca', m).oninput = lista; $('#bTipo', m).onchange = lista; lista(); setTimeout(() => $('#bBusca', m).focus(), 50); }
+    $('#cOk', m).onclick = () => {
+      const q = novo ? clamp(+$('#cQtd', m).value || 1, 1, 20) : 1; const oc = $('#cOc', m).checked;
+      if (novo && modo === 'b') { if (!escolhido) return toast('Escolha uma criatura da lista.'); const b = escolhido; colocarCriaturas({ nome: b.n, tipo: b.t, ref: b.i, pvMax: b.pv, ca: b.ca, ini: b.ini, tam: b.tam, cor: PAL_TIPO[b.t] ? PAL_TIPO[b.t][0] : '#17E9D5', img: null }, q, oc); fecharModal(); return; }
+      const tipo = $('#cTipo', m).value;
+      const base = { nome: $('#cNome', m).value.trim() || 'Criatura', tipo, pvMax: +$('#cPV', m).value || 0, ca: +$('#cCA', m).value || 10, ini: +$('#cIni', m).value || 0, tam: +$('#cTam', m).value, cor: PAL_TIPO[tipo] ? PAL_TIPO[tipo][0] : '#17E9D5', img: imgNova };
+      if (novo) colocarCriaturas(base, q, oc); else fazer({ k: 'tokSet', t: { id: t.id, ...base, oculto: oc, pv: Math.min(t.pv, base.pvMax) } });
+      fecharModal();
+    };
+  });
+}
+function atualizarVez() {
+  const el = $('#vez'); if (!el) return; const i = S.ini;
+  if (!i.ativa || !i.lista.length) { el.classList.add('oculto'); return; }
+  const c = i.lista[i.vez]; const tk = c && S.tokens.find((t) => t.id === c.tokId); const nomeVez = c && (!tk || tokenVisivel(tk)) ? c.nome : 'uma criatura'; el.innerHTML = `Rodada ${i.rodada} · vez de <b>${esc(nomeVez)}</b>${ehMestre() ? '<button class="btn peq" id="vezProx">Próximo</button>' : ''}`;
+  el.classList.remove('oculto'); if ($('#vezProx')) $('#vezProx').onclick = proximoTurno;
+}
+function atualizarTudo(k) {
+  if (!S || !$('#mesa') || $('#mesa').classList.contains('oculto')) return;
+  $('#nomeMesa').textContent = S.nome;
+  const vz = $('#vazioMapa');
+  if (S.mapa.tipo === 'vazio') {
+    vz.innerHTML = ehMestre() ? `<div class="cx"><h3>Escolha o cenário da aventura</h3><p class="mut">Gere um mapa novo, envie a imagem de um mapa seu ou comece com uma grade em branco.</p><label>Mapas pintados e animados</label>${cartoesProntos(null)}<label style="margin-top:12px">Gerar um cenário</label>${cartoesTema(null)}<div class="linha2"><button class="btn" id="vzImg">Enviar imagem</button><button class="btn" id="vzBranco">Grade em branco</button></div></div>` : `<div class="cx"><h3>Aguardando o mapa</h3><p class="mut">${sincronizado ? 'O mestre ainda está preparando a cena. Enquanto isso, crie a sua ficha.' : 'Conectando à mesa do mestre… Ele precisa estar com a mesa aberta.'}</p>${sincronizado ? '<button class="btn p" id="vzFicha">Criar minha ficha</button>' : ''}</div>`;
+    vz.classList.remove('oculto');
+    if ($('#vzImg')) { $$('[data-pronto]', vz).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto))); $$('[data-tema]', vz).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; novoMapa(); })); $('#vzImg').onclick = escolherImagem; $('#vzBranco').onclick = () => fazer({ k: 'mapa', m: { tipo: 'branco', cols: 30, rows: 20 } }) || centralizar(); }
+    if ($('#vzFicha')) $('#vzFicha').onclick = () => { abrirAba('fichas'); novaFicha(); };
+  } else vz.classList.add('oculto');
+  if (k === 'mapa' || k === 'snap' || k === 'tudo') { if (k !== 'snap' || !cam.ajustada) setTimeout(centralizar, 30); montarOpcoes(); }
+  if (k === 'nevoaAtiva' && $('#oNevAt')) $('#oNevAt').checked = S.nevoa.ativa;
+  if (tokSel && !S.tokens.some((t) => t.id === tokSel)) tokSel = null;
+  mostrarTokInfo(); atualizarVez(); montarBarraTok(); pedirDesenho();
+  if (['mapa', 'nevoa', 'nevoaTudo', 'nevoaAtiva', 'tokMove', 'areaAdd', 'areaDel', 'areasLimpar'].includes(k) && aba !== 'mesa') return;
+  if (k === 'roll' && aba !== 'dados') return;
+  const foco = document.activeElement; if (foco && $('#conteudo').contains(foco) && /INPUT|TEXTAREA|SELECT/.test(foco.tagName) && k !== 'snap') return;
+  if (aba === 'magias' && k !== 'tudo') return;
+  renderAba();
+}
+let temaSel = 'cripta', tamSel = 'm';
+function novoMapa(tema = temaSel, tam = tamSel) { fazer({ k: 'mapa', m: { tipo: 'masmorra', tema, tam, seed: Math.floor(Math.random() * 1e9), imgVer: 0 } }); if (S.mapa.tipo === 'masmorra' && !MESA.solo) fazer({ k: 'nevoaAtiva', v: true }); else if (MESA.solo) fazer({ k: 'nevoaAtiva', v: true }); setTimeout(centralizar, 30); }
+function cartoesProntos(sel) { return `<div class="prontos">${MAPAS_PRONTOS.map((p) => `<button class="pronto ${sel === p.id ? 'on' : ''}" data-pronto="${p.id}"><img src="${p.thumb}" alt=""><b>${esc(p.nome)}</b><small>${esc(p.desc)}</small><em>Animado</em></button>`).join('')}</div>`; }
+function usarPronto(id) { const p = MAPAS_PRONTOS.find((x) => x.id === id); if (!p) return; confirmarTroca(() => { fazer({ k: 'mapa', m: { tipo: 'imagem', pronto: id, imgVer: (S.mapa.imgVer || 0) + 1, imgEscala: p.escala } }); fazer({ k: 'nevoaAtiva', v: false }); setTimeout(centralizar, 60); }); }
+function cartoesTema(sel) { return `<div class="temas">${Object.entries(TEMAS).map(([k, t]) => `<button class="tema ${sel === k ? 'on' : ''}" data-tema="${k}" style="--c1:${t.cores[0]};--c2:${t.cores[1]}"><i></i><b>${t.nome}</b><small>${t.desc}</small></button>`).join('')}</div>`; }
+function escolherImagem() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = () => { const f = inp.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => reduzirImagem(rd.result).then((url) => { carregarImagemMapa(url, true); }); rd.readAsDataURL(f); };
+  inp.click();
+}
+function reduzirImagem(url) {
+  return new Promise((ok) => { const im = new Image(); im.onload = () => { const mx = 2400, s = Math.min(1, mx / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.78)); }; im.src = url; });
+}
+function carregarImagemMapa(url, novo) {
+  const im = new Image(); im.onload = () => {
+    imgMapa = im; imgDataURL = url;
+    if (novo) { const ver = (S.mapa.imgVer || 0) + 1; fazer({ k: 'mapa', m: { tipo: 'imagem', imgVer: ver, imgEscala: 70, pronto: null } }); enviarImagem(); salvar(); toast('Mapa carregado. Ajuste o tamanho da grade na aba Mesa.'); }
+    else { prepararMapa(); }
+    pedirDesenho();
+  }; im.src = url;
+}
+
+/* ===================== abas ===================== */
+const ABAS = [['mesa', 'Mesa', '#FFB547'], ['fichas', 'Fichas', '#17E9D5'], ['combate', 'Iniciativa', '#FF4D6D'], ['dados', 'Dados', '#FF6A3D'], ['notas', 'Notas', '#2EE59D'], ['magias', 'Magias', '#C9D6DF']];
+function montarAbas() {
+  $('#abas').innerHTML = ABAS.map(([k, n, c]) => `<button data-a="${k}" class="${aba === k ? 'on' : ''}" style="--ac:${c}">${svg(k)}${n}</button>`).join('');
+  $$('#abas button').forEach((b) => (b.onclick = () => abrirAba(b.dataset.a)));
+  const nm = [['mapa', 'Mapa'], ['fichas', 'Fichas'], ['combate', 'Combate'], ['dados', 'Dados'], ['mais', 'Mais']];
+  $('#navMob').innerHTML = nm.map(([k, n]) => `<button data-m="${k}">${svg(k)}${n}</button>`).join('');
+  $$('#navMob button').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.m; if (k === 'mapa') { $('#painel').classList.add('fechado'); marcarNav('mapa'); setTimeout(redimensionar, 10); return; }
+    abrirAba(k === 'mais' ? 'mesa' : k); $('#painel').classList.remove('fechado'); marcarNav(k);
+  }));
+  marcarNav('mapa');
+}
+function marcarNav(k) { $$('#navMob button').forEach((b) => b.classList.toggle('on', b.dataset.m === k)); }
+function abrirAba(k) { aba = k; $$('#abas button').forEach((b) => b.classList.toggle('on', b.dataset.a === k)); if (window.innerWidth <= 900) { $('#painel').classList.remove('fechado'); marcarNav(['mesa', 'notas', 'magias'].includes(k) ? 'mais' : k); } renderAba(); }
+function renderAba() {
+  const c = $('#conteudo'); if (!c || !S) return;
+  ({ mesa: abaMesa, fichas: abaFichas, combate: abaCombate, dados: abaDados, notas: abaNotas, magias: abaMagias })[aba](c);
+}
+/* --- Mesa --- */
+function abaMesa(c) {
+  const jog = Object.entries(S.jogadores || {});
+  const m = S.mapa;
+  let h = `<div class="sec">`;
+  if (ehMestre()) {
+    h += `<div class="cab"><h3>Mapa</h3></div>
+    <div class="card sec">
+      <div><label>Mapas pintados</label>${cartoesProntos(m.tipo === 'imagem' ? m.pronto : null)}</div>
+      <div><label>Cenário gerado</label>${cartoesTema(m.tipo === 'masmorra' ? (m.tema || 'cripta') : null)}</div>
+      <div><label>Tamanho</label><div class="pilulas">${[['p', 'Pequeno'], ['m', 'Médio'], ['g', 'Grande']].map(([k, n]) => `<button data-tam="${k}" class="${tamSel === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <button class="btn p" id="mGerar">${m.tipo === 'masmorra' ? 'Gerar outro mapa' : 'Gerar mapa'}</button>
+      <div class="linha2"><button class="btn" id="mImg">Enviar imagem</button><button class="btn" id="mBranco">Grade em branco</button></div>
+      ${m.tipo === 'imagem' ? `<div><label>Tamanho da célula na imagem: <span id="escV">${m.imgEscala}</span> px</label><input type="range" id="mEsc" min="20" max="200" value="${m.imgEscala}"></div>` : ''}
+      ${m.tipo === 'branco' ? `<div class="grade2"><div><label>Colunas</label><input type="number" id="mCols" value="${m.cols}"></div><div><label>Linhas</label><input type="number" id="mRows" value="${m.rows}"></div></div>` : ''}
+      ${m.tipo === 'masmorra' ? `<p class="mut">${TEMAS[m.tema || 'cripta'].nome} com ${MAS ? MAS.salas.length : 0} áreas numeradas, que só você vê. A névoa revela sozinha a área onde um personagem entra; use "Sala inteira" para revelar manualmente.</p>` : ''}
+    </div>`;
+  }
+  h += `<div class="cab"><h3>Jogadores</h3>${!MESA.solo ? '<button class="btn peq" id="mConv">Copiar convite</button>' : ''}</div>`;
+  if (MESA.solo) h += `<p class="mut">Mesa solo: você controla tudo neste aparelho. Use criaturas e masmorras geradas para jogar sozinho.</p>`;
+  else h += `<div class="lista">${jog.length ? jog.map(([id, j]) => `<div class="it"><div class="tx"><b>${esc(j.nome || 'Jogador')}</b><small>${Object.values(S.fichas).filter((f) => f.dono === id).map((f) => esc(f.nome)).join(', ') || 'sem ficha'}</small></div></div>`).join('') : '<p class="mut">Ninguém entrou ainda. Envie o código <b>' + esc(MESA.codigo) + '</b> aos jogadores.</p>'}</div>`;
+  if (!MESA.solo) h += `<p class="aviso">${rede.modo === 'online' ? 'Mesa ao vivo: as mudanças chegam na hora para todos.' : 'Modo local: a sincronização funciona entre abas deste navegador. Na versão publicada, a mesa fica ao vivo pela internet.'}</p>`;
+  if (ehMestre() && S.mapa.tipo !== 'vazio') { const cl = S.clima || {}; h += `<div class="cab"><h3>Clima e luz</h3></div><div class="card"><div class="pilulas">${[['noite', 'Noite'], ['chuva', 'Chuva'], ['neblina', 'Neblina']].map(([k, n]) => `<button data-cl="${k}" class="${cl[k] ? 'on' : ''}">${n}</button>`).join('')}</div><p class="mut" style="margin:10px 0 0">Todos na mesa veem o clima. Portas: toque numa porta com a ferramenta de mover para abrir ou fechar; fechadas, elas bloqueiam os jogadores.</p></div>`; }
+  if (ehMestre()) h += `<div class="cab"><h3>Mesa</h3></div><div class="card sec"><div><label>Nome da mesa</label><input id="mNome" value="${esc(S.nome)}"></div><div class="linha2"><button class="btn" id="mExp">Exportar mesa</button><button class="btn" id="mImp">Importar</button></div></div>`;
+  h += `</div>`; c.innerHTML = h;
+  $$('[data-pronto]', c).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto)));
+  $$('[data-tema]', c).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; $$('[data-tema]', c).forEach((x) => x.classList.toggle('on', x === b)); }));
+  $$('[data-tam]', c).forEach((b) => (b.onclick = () => { tamSel = b.dataset.tam; $$('[data-tam]', c).forEach((x) => x.classList.toggle('on', x === b)); }));
+  if ($('#mGerar', c)) $('#mGerar', c).onclick = () => confirmarTroca(() => novoMapa());
+  if ($('#mImg', c)) $('#mImg', c).onclick = () => confirmarTroca(escolherImagem);
+  if ($('#mBranco', c)) $('#mBranco', c).onclick = () => confirmarTroca(() => fazer({ k: 'mapa', m: { tipo: 'branco', cols: 30, rows: 20 } }));
+  if ($('#mEsc', c)) { $('#mEsc', c).oninput = (e) => { $('#escV').textContent = e.target.value; S.mapa.imgEscala = +e.target.value; prepararMapa(); }; $('#mEsc', c).onchange = (e) => fazer({ k: 'mapa', m: { imgEscala: +e.target.value, tipo: 'imagem' } }); }
+  ['mCols', 'mRows'].forEach((id) => { if ($('#' + id, c)) $('#' + id, c).onchange = () => fazer({ k: 'mapa', m: { tipo: 'branco', cols: clamp(+$('#mCols', c).value || 30, 5, 120), rows: clamp(+$('#mRows', c).value || 20, 5, 120) } }); });
+  if ($('#mConv', c)) $('#mConv', c).onclick = copiarConvite;
+  $$('[data-cl]', c).forEach((b) => (b.onclick = () => { const k = b.dataset.cl; fazer({ k: 'clima', c: { [k]: !(S.clima || {})[k] } }); renderAba(); }));
+  if ($('#mNome', c)) $('#mNome', c).onchange = (e) => fazer({ k: 'nome', v: e.target.value.trim() || S.nome });
+  if ($('#mExp', c)) $('#mExp', c).onclick = exportarMesa;
+  if ($('#mImp', c)) $('#mImp', c).onclick = importarMesa;
+}
+function confirmarTroca(acao) { if (S.mapa.tipo === 'vazio') return acao(); confirmar('Trocar o mapa? A névoa e as áreas serão reiniciadas. Fichas e criaturas continuam.', acao, 'Trocar mapa'); }
+function exportarMesa() { const blob = new Blob([JSON.stringify({ runa: 1, mesa: S, img: imgDataURL, notasMestre })], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `runa-${(S.nome || 'mesa').replace(/\W+/g, '-').toLowerCase()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+function importarMesa() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = () => { const f = inp.files[0]; if (!f) return; f.text().then((t) => { try { const d = JSON.parse(t); if (!d.mesa || !d.mesa.mapa) throw 0; const cod = S.codigo; const mestre = S.mestre; S = { ...d.mesa, codigo: cod, mestre }; notasMestre = d.notasMestre || ''; if (d.img) carregarImagemMapa(d.img, false); else { imgMapa = null; imgDataURL = null; } prepararMapa(); salvar(); rede.enviar({ t: 'snap', s: snapshot() }); enviarImagem(); atualizarTudo('tudo'); toast('Mesa importada.'); } catch { toast('Arquivo inválido.'); } }); };
+  inp.click();
+}
+/* --- Fichas --- */
+let fichaAberta = null;
+function novaFicha() {
+  if (!ehMestre() && !sincronizado) return toast('Aguarde a conexão com a mesa do mestre.');
+  const meus = Object.values(S.fichas).filter((f) => f.dono === eu.id).length;
+  const f = { id: uid(), dono: eu.id, nome: ehMestre() && !MESA.solo ? 'Aliado' : (eu.nome || 'Herói') + (meus ? ' ' + (meus + 1) : ''), classe: 'Guerreiro', raca: 'Humano', nivel: 1, pv: 10, pvMax: 10, ca: 14, desloc: 30, atr: { for: 14, des: 12, con: 13, int: 10, sab: 11, car: 10 }, prof: {}, salv: {}, conds: [], cor: PAL_CLASSE['Guerreiro'][0], img: null, notas: '' };
+  fazer({ k: 'ficha', f }); fichaAberta = f.id; renderAba();
+}
+function abaFichas(c) {
+  const lista = Object.values(S.fichas);
+  if (fichaAberta && S.fichas[fichaAberta]) return fichaEditor(c, S.fichas[fichaAberta]);
+  fichaAberta = null;
+  c.innerHTML = `<div class="sec"><div class="cab"><h3>Fichas</h3><button class="btn p peq" id="fNova">Nova ficha</button></div>
+    <div class="lista">${lista.length ? lista.map((f) => `<button class="it" data-f="${f.id}" style="text-align:left"><img class="av" src="${esc(retratoDe(f))}" alt="" style="border-color:${esc(f.cor)}"><span class="tx"><b>${esc(f.nome)}</b><small>${esc(f.raca)} · ${esc(f.classe)} ${f.nivel} · ${f.pv}/${f.pvMax} PV · CA ${f.ca}</small></span>${f.dono === eu.id ? '<span class="chip">sua</span>' : ''}</button>`).join('') : '<p class="mut">Nenhuma ficha ainda. Cada ficha vira um token no mapa.</p>'}</div>
+    <p class="aviso">Fichas compatíveis com a 5ª edição, com regras do SRD 5.1 (licença Creative Commons BY 4.0).</p></div>`;
+  $('#fNova', c).onclick = novaFicha;
+  $$('[data-f]', c).forEach((b) => (b.onclick = () => { fichaAberta = b.dataset.f; renderAba(); }));
+}
+let fichaT;
+function fichaEditor(c, f) {
+  const pode = ehMestre() || f.dono === eu.id; const dis = pode ? '' : 'disabled';
+  const pb = 2 + Math.floor((Math.max(1, +f.nivel || 1) - 1) / 4);
+  const opt = (arr, v) => arr.map((x) => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('');
+  c.innerHTML = `<div class="sec">
+    <div class="cab"><button class="btn peq" id="fVolta">← Fichas</button>${pode ? '<button class="btn peq x" id="fDel">Excluir</button>' : ''}</div>
+    <div class="fhead" style="--cc:${esc(f.cor)}"><div class="ret"><img src="${esc(retratoDe(f))}" alt="Retrato de ${esc(f.nome)}"></div><div class="fh-tx"><input class="fh-nome" data-c="nome" value="${esc(f.nome)}" ${dis} aria-label="Nome"><div class="chips"><span class="chip cl">${esc(f.classe)} ${f.nivel}</span><span class="chip">${esc(f.raca)}</span><span class="chip">CA ${f.ca}</span></div>${pode ? '<div class="linha2"><button class="btn peq" id="fImg">Trocar imagem</button><button class="btn peq" id="fImgP">Emblema</button><input type="color" data-c="cor" value="' + esc(f.cor) + '" title="Cor do token" style="width:44px;flex:none;padding:2px;height:34px"></div>' : ''}</div></div>
+    <div class="grade3"><div><label>Classe</label><select data-c="classe" ${dis}>${opt(CLASSES, f.classe)}</select></div><div><label>Raça</label><select data-c="raca" ${dis}>${opt(RACAS, f.raca)}</select></div><div><label>Nível</label><input type="number" min="1" max="20" data-c="nivel" value="${f.nivel}" ${dis}></div></div>
+    <div class="grade3"><div><label>PV atual</label><input type="number" data-c="pv" value="${f.pv}" ${dis}></div><div><label>PV máx.</label><input type="number" data-c="pvMax" value="${f.pvMax}" ${dis}></div><div><label>CA</label><input type="number" data-c="ca" value="${f.ca}" ${dis}></div></div>
+    ${pode ? `<div class="linha2"><button class="btn peq x" data-pv="-5">Dano 5</button><button class="btn peq x" data-pv="-1">Dano 1</button><button class="btn peq" data-pv="1">Cura 1</button><button class="btn peq" data-pv="5">Cura 5</button></div>` : ''}
+    <div class="mut">Bônus de proficiência ${sinal(pb)} · Deslocamento ${f.desloc || 30} pés · Iniciativa ${sinal(mod(f.atr.des))}</div>
+    <div class="grade3">${ATRS.map(([k, s]) => `<div class="atr" style="--ac:${COR_ATR[k]}"><small>${s}</small><input type="number" data-a="${k}" value="${f.atr[k]}" ${dis}><button data-rola="${k}">${sinal(mod(f.atr[k]))}</button></div>`).join('')}</div>
+    <div><label>Salvaguardas</label><div class="peric">${ATRS.map(([k, s, n]) => { const b = mod(f.atr[k]) + (f.salv[k] ? pb : 0); return `<div><input type="checkbox" data-s="${k}" ${f.salv[k] ? 'checked' : ''} ${dis}><span>${n}</span><button data-rs="${k}">${sinal(b)}</button></div>`; }).join('')}</div></div>
+    <div><label>Perícias</label><div class="peric">${PERICIAS.map(([n, a]) => { const b = mod(f.atr[a]) + (f.prof[n] ? pb : 0); return `<div><input type="checkbox" data-p="${esc(n)}" ${f.prof[n] ? 'checked' : ''} ${dis}><span>${n} <em>${a.toUpperCase()}</em></span><button data-rp="${esc(n)}">${sinal(b)}</button></div>`; }).join('')}</div></div>
+    <div><label>Condições</label><div class="conds">${CONDICOES.map((n) => `<button data-cd="${n}" class="${f.conds.includes(n) ? 'on' : ''}" ${dis}>${n}</button>`).join('')}</div></div>
+    ${(() => { const cj = conjurador(f); const ms = (f.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l || a.n.localeCompare(b.n)); return `<div><label>Magias · CD ${cj.cd} · ataque ${sinal(cj.atq)} (${NOME_ATR[cj.at]})</label>${ms.length ? `<div class="mg-fic-l">${ms.map((m) => `<button class="mgb" data-mg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>` : '<p class="mut">Nenhuma magia ainda.</p>'}<button class="btn peq" id="fGrim">Abrir o grimório</button></div>`; })()}
+    <div><label>Equipamento e anotações</label><textarea data-c="notas" ${dis}>${esc(f.notas)}</textarea></div>
+    <button class="btn t" id="fIni">Rolar iniciativa (${sinal(mod(f.atr.des))})</button>
+  </div>`;
+  const salvarF = (imediato) => { clearTimeout(fichaT); const go = () => fazer({ k: 'ficha', f: { ...S.fichas[f.id] } }); if (imediato) go(); else fichaT = setTimeout(go, 350); };
+  const atual = () => S.fichas[f.id];
+  $('#fVolta', c).onclick = () => { fichaAberta = null; renderAba(); };
+  $('#fGrim', c).onclick = () => { mgFiltro.fic = !!(f.magias || []).length; abrirAba('magias'); };
+  $$('[data-mg]', c).forEach((b) => (b.onclick = () => { const m = magiaPor(b.dataset.mg); const t = tokenDaFicha(atual()); if (!t) { mgAberta = m.i; mgFiltro.q = m.n; abrirAba('magias'); return toast('Coloque o personagem no mapa para lançar a magia.'); } lancarMagia(m, m.l, t); }));
+  if ($('#fImg', c)) { $('#fImg', c).onclick = async () => { const u = await escolherImagemRetrato(); if (u) { atual().img = u; salvarF(true); fichaEditor(c, atual()); } }; $('#fImgP', c).onclick = () => { atual().img = null; salvarF(true); fichaEditor(c, atual()); }; }
+  if ($('#fDel', c)) $('#fDel', c).onclick = () => confirmar(`Excluir a ficha de ${f.nome}? O token sai do mapa.`, () => { fazer({ k: 'fichaDel', id: f.id }); fichaAberta = null; renderAba(); }, 'Excluir');
+  $$('[data-c]', c).forEach((i) => (i.oninput = () => { const v = i.type === 'number' ? +i.value : i.value; const a_ = atual(); if (i.dataset.c === 'classe' && PAL_CLASSE[a_.classe] && a_.cor === PAL_CLASSE[a_.classe][0]) a_.cor = PAL_CLASSE[v][0]; a_[i.dataset.c] = v; salvarF(i.tagName === 'SELECT' || i.type === 'color'); if (i.tagName === 'SELECT') fichaEditor(c, atual()); }));
+  $$('[data-a]', c).forEach((i) => (i.oninput = () => { atual().atr[i.dataset.a] = +i.value || 10; salvarF(); }));
+  $$('[data-a]', c).forEach((i) => (i.onchange = () => fichaEditor(c, atual())));
+  $$('[data-c=nivel],[data-c=ca]', c).forEach((i) => (i.onchange = () => fichaEditor(c, atual())));
+  $$('[data-s]', c).forEach((i) => (i.onchange = () => { atual().salv[i.dataset.s] = i.checked; salvarF(true); fichaEditor(c, atual()); }));
+  $$('[data-p]', c).forEach((i) => (i.onchange = () => { atual().prof[i.dataset.p] = i.checked; salvarF(true); fichaEditor(c, atual()); }));
+  $$('[data-cd]', c).forEach((b) => (b.onclick = () => { const s = new Set(atual().conds); s.has(b.dataset.cd) ? s.delete(b.dataset.cd) : s.add(b.dataset.cd); atual().conds = [...s]; b.classList.toggle('on'); salvarF(true); }));
+  $$('[data-pv]', c).forEach((b) => (b.onclick = () => { const a = atual(); a.pv = clamp((+a.pv || 0) + +b.dataset.pv, 0, +a.pvMax || 999); salvarF(true); fichaEditor(c, a); }));
+  $$('[data-rola]', c).forEach((b) => (b.onclick = () => rolar(`1d20${sinal(mod(atual().atr[b.dataset.rola]))}`, { rotulo: `${f.nome} · teste de ${ATRS.find((x) => x[0] === b.dataset.rola)[2]}` })));
+  $$('[data-rs]', c).forEach((b) => (b.onclick = () => { const k = b.dataset.rs; const v = mod(atual().atr[k]) + (atual().salv[k] ? pb : 0); rolar(`1d20${sinal(v)}`, { rotulo: `${f.nome} · salvaguarda de ${ATRS.find((x) => x[0] === k)[2]}` }); }));
+  $$('[data-rp]', c).forEach((b) => (b.onclick = () => { const n = b.dataset.rp; const a = PERICIAS.find((x) => x[0] === n)[1]; const v = mod(atual().atr[a]) + (atual().prof[n] ? pb : 0); rolar(`1d20${sinal(v)}`, { rotulo: `${f.nome} · ${n}` }); }));
+  $('#fIni', c).onclick = () => { const e = rolar(`1d20${sinal(mod(atual().atr.des))}`, { rotulo: `${f.nome} · iniciativa` }); if (e) entrarIniciativa(f.nome, e.total, 't_' + f.id); };
+}
+/* --- Iniciativa --- */
+function entrarIniciativa(nome, val, tokId) {
+  const ini = JSON.parse(JSON.stringify(S.ini)); const i = ini.lista.findIndex((x) => x.tokId === tokId);
+  if (i >= 0) ini.lista[i].val = val; else ini.lista.push({ id: uid(), nome, val, tokId });
+  if (ehMestre()) { ordenar(ini); fazer({ k: 'ini', ini }); }
+  else toast('Iniciativa rolada. O mestre organiza a ordem do combate.');
+}
+function ordenar(ini) { const atual = ini.lista[ini.vez]; ini.lista.sort((a, b) => b.val - a.val); ini.vez = Math.max(0, ini.lista.indexOf(atual)); }
+function proximoTurno() { const ini = JSON.parse(JSON.stringify(S.ini)); if (!ini.lista.length) return; ini.vez++; if (ini.vez >= ini.lista.length) { ini.vez = 0; ini.rodada++; } ini.ativa = true; fazer({ k: 'ini', ini }); }
+function abaCombate(c) {
+  const ini = S.ini; const m = ehMestre();
+  c.innerHTML = `<div class="sec"><div class="cab"><h3>Iniciativa</h3>${ini.ativa ? `<span class="chip">Rodada ${ini.rodada}</span>` : ''}</div>
+    ${m ? `<div class="linha2"><button class="btn p" id="iTodos">Rolar para todos</button><button class="btn" id="iAdd">Adicionar</button></div>` : ''}
+    <div class="lista">${ini.lista.length ? ini.lista.map((x, i) => { const t = S.tokens.find((k) => k.id === x.tokId); if (!m && t && !tokenVisivel(t)) return ''; return `<div class="it ${ini.ativa && i === ini.vez ? 'vez' : ''}"><span class="bola" style="background:${esc(t ? t.cor : '#555')}"></span><div class="tx"><b>${esc(x.nome)}</b>${t && t.pvMax && (m || t.pj) ? `<small>${t.pv}/${t.pvMax} PV</small>` : ''}</div>${m ? `<input type="number" data-v="${x.id}" value="${x.val}" style="width:64px;text-align:center;padding:6px"><button class="btn peq x" data-x="${x.id}">✕</button>` : `<b>${x.val}</b>`}</div>`; }).join('') : '<p class="mut">Ninguém na ordem de iniciativa.</p>'}</div>
+    ${m && ini.lista.length ? `<div class="linha2"><button class="btn" id="iAnt">← Anterior</button><button class="btn t" id="iProx">${ini.ativa ? 'Próximo turno' : 'Começar combate'}</button></div><button class="btn x" id="iFim">Encerrar combate</button>` : ''}
+    ${!m ? '<p class="aviso">Para entrar na ordem, abra a sua ficha e toque em "Rolar iniciativa".</p>' : ''}</div>`;
+  if (!m) return;
+  $('#iTodos', c).onclick = () => {
+    const ini2 = JSON.parse(JSON.stringify(S.ini));
+    S.tokens.forEach((t) => {
+      const f = t.fichaId && S.fichas[t.fichaId]; const b = f ? mod(f.atr.des) : (+t.ini || 0);
+      const d = 1 + Math.floor(Math.random() * 20); const v = d + b; const i = ini2.lista.findIndex((x) => x.tokId === t.id);
+      if (i >= 0) ini2.lista[i].val = v; else ini2.lista.push({ id: uid(), nome: t.nome, val: v, tokId: t.id });
+    });
+    ini2.vez = 0; ini2.rodada = 1; ini2.ativa = false; ini2.lista.sort((a, b) => b.val - a.val); fazer({ k: 'ini', ini: ini2 });
+  };
+  $('#iAdd', c).onclick = () => modal(`<h3>Adicionar à iniciativa</h3><div><label>Nome</label><input id="aN"></div><div><label>Valor</label><input id="aV" type="number" value="10"></div><div class="linha2"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn p" id="aOk">Adicionar</button></div>`, (mm) => { $('#aOk', mm).onclick = () => { const ini2 = JSON.parse(JSON.stringify(S.ini)); ini2.lista.push({ id: uid(), nome: $('#aN', mm).value || 'Evento', val: +$('#aV', mm).value || 0, tokId: null }); ordenar(ini2); fazer({ k: 'ini', ini: ini2 }); fecharModal(); }; });
+  $$('[data-v]', c).forEach((i) => (i.onchange = () => { const ini2 = JSON.parse(JSON.stringify(S.ini)); const x = ini2.lista.find((k) => k.id === i.dataset.v); x.val = +i.value || 0; ordenar(ini2); fazer({ k: 'ini', ini: ini2 }); }));
+  $$('[data-x]', c).forEach((b) => (b.onclick = () => { const ini2 = JSON.parse(JSON.stringify(S.ini)); const idx = ini2.lista.findIndex((k) => k.id === b.dataset.x); ini2.lista.splice(idx, 1); if (ini2.vez >= ini2.lista.length) ini2.vez = 0; fazer({ k: 'ini', ini: ini2 }); }));
+  if ($('#iProx', c)) $('#iProx', c).onclick = () => { if (!S.ini.ativa) { const ini2 = JSON.parse(JSON.stringify(S.ini)); ini2.ativa = true; ini2.vez = 0; fazer({ k: 'ini', ini: ini2 }); } else proximoTurno(); };
+  if ($('#iAnt', c)) $('#iAnt', c).onclick = () => { const ini2 = JSON.parse(JSON.stringify(S.ini)); ini2.vez--; if (ini2.vez < 0) { ini2.vez = ini2.lista.length - 1; ini2.rodada = Math.max(1, ini2.rodada - 1); } fazer({ k: 'ini', ini: ini2 }); };
+  if ($('#iFim', c)) $('#iFim', c).onclick = () => fazer({ k: 'ini', ini: { lista: [], vez: 0, rodada: 1, ativa: false } });
+}
+/* --- Dados --- */
+let vantagem = 0, privado = false; const logPrivado = [];
+function rolar(expr, o = {}) {
+  const txt = String(expr).replace(/\s+/g, '').toLowerCase(); if (!/^[0-9d+\-]+$/.test(txt)) { toast('Use o formato 2d6+3.'); return null; }
+  const termos = txt.match(/[+\-]?[^+\-]+/g) || []; let total = 0; const det = []; let nat = null; const vistos = [];
+  const ver = (f, v) => { if (f === 100) { vistos.push({ f: 10, tipo: 'dezenas', rotulo: v === 100 ? '00' : String(Math.floor((v % 100) / 10) * 10).padStart(2, '0') }); vistos.push({ f: 10, rotulo: String(v % 10) }); } else if (f === 10) vistos.push({ f: 10, rotulo: String(v % 10) }); else if ([4, 6, 8, 12, 20].includes(f)) vistos.push({ f, v }); };
+  for (const t of termos) {
+    const s = t[0] === '-' ? -1 : 1; const v = t.replace(/^[+\-]/, '');
+    if (v.includes('d')) {
+      let [n, f] = v.split('d'); n = clamp(+n || 1, 1, 100); f = clamp(+f || 20, 2, 1000);
+      if (n === 1 && f === 20 && (o.vant ?? vantagem) !== 0 && termos.filter((x) => x.includes('d')).length === 1) {
+        const a = 1 + Math.floor(Math.random() * 20), b = 1 + Math.floor(Math.random() * 20); const vv = (o.vant ?? vantagem) > 0 ? Math.max(a, b) : Math.min(a, b);
+        ver(20, a); ver(20, b); nat = vv; total += s * vv; det.push(`[${a}, ${b}] ${(o.vant ?? vantagem) > 0 ? 'vantagem' : 'desvantagem'}`);
+      } else { const rs = []; for (let i = 0; i < n; i++) { const v_ = 1 + Math.floor(Math.random() * f); rs.push(v_); ver(f, v_); } if (n === 1 && f === 20) nat = rs[0]; total += s * rs.reduce((a, b) => a + b, 0); det.push(`${s < 0 ? '−' : ''}[${rs.join(', ')}]`); }
+    } else { total += s * (+v || 0); det.push(`${s < 0 ? '−' : '+'}${v}`); }
+  }
+  const e = { id: uid(), quemId: eu.id, quem: ehMestre() && !MESA.solo ? 'Mestre' : eu.nome || 'Jogador', rotulo: o.rotulo || '', expr: txt, total, det: det.join(' '), nat, t: Date.now(), priv: privado && ehMestre() && !o.publico };
+  if (!o.semAnim) Dados3D.mostrar(vistos, nat === 20 ? 'crit' : nat === 1 ? 'falha' : null);
+  if (e.priv) { logPrivado.unshift(e); toast(`Rolagem secreta: ${total}`); if (aba === 'dados') renderAba(); }
+  else fazer({ k: 'roll', e });
+  if (aba !== 'dados') toast(`${e.rotulo ? e.rotulo + ': ' : ''}${total}${nat === 20 ? ' · 20 natural!' : nat === 1 ? ' · 1 natural' : ''}`);
+  return e;
+}
+function abaDados(c) {
+  Dados3D.carregar();
+  const log = [...logPrivado, ...S.log].sort((a, b) => b.t - a.t).slice(0, 60);
+  c.innerHTML = `<div class="sec"><div class="cab"><h3>Dados</h3></div>
+    <div class="dados">${[4, 6, 8, 10, 12, 20, 100].map((n) => `<button class="dado" data-d="${n}" aria-label="Rolar d${n}">${svgDado(n)}<span>d${n}</span></button>`).join('')}<button class="dado rep" id="dRep" title="Repetir a última rolagem" aria-label="Repetir a última rolagem"><svg viewBox="0 0 48 48"><path d="M36 18a14 14 0 1 0 2 12" fill="none" stroke="#C9D6DF" stroke-width="4" stroke-linecap="round"/><path d="M38 8v11H27" fill="none" stroke="#C9D6DF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>repetir</span></button></div>
+    <div class="linha2"><input id="dExpr" placeholder="Ex.: 2d6+3 ou 1d20+5"><button class="btn p" id="dRolar" style="flex:none">Rolar</button></div>
+    <div class="linha2"><button class="btn peq ${vantagem > 0 ? 't' : ''}" id="dVant">Vantagem</button><button class="btn peq ${vantagem < 0 ? 't' : ''}" id="dDesv">Desvantagem</button>${ehMestre() && !MESA.solo ? `<button class="btn peq ${privado ? 't' : ''}" id="dPriv">Secreta</button>` : ''}</div>
+    <div class="log">${log.map((e) => `<div class="rol ${e.nat === 20 ? 'crit' : e.nat === 1 ? 'falha' : ''}"><div class="q">${esc(e.quem)}${e.priv ? ' · secreta' : ''}${e.rotulo ? ' · ' + esc(e.rotulo) : ''} · ${esc(e.expr)}</div><div class="r"><b>${e.total}</b><span>${esc(e.det)}</span></div></div>`).join('') || '<p class="mut">As rolagens da mesa aparecem aqui para todos.</p>'}</div></div>`;
+  $$('[data-d]', c).forEach((b) => (b.onclick = () => { ultimoExpr = '1d' + b.dataset.d; rolar(ultimoExpr); }));
+  $('#dRep', c).onclick = () => rolar(ultimoExpr);
+  const go = () => { const v = $('#dExpr', c).value.trim(); if (v) { ultimoExpr = v; rolar(v); } };
+  $('#dRolar', c).onclick = go; $('#dExpr', c).onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  $('#dVant', c).onclick = () => { vantagem = vantagem > 0 ? 0 : 1; renderAba(); };
+  $('#dDesv', c).onclick = () => { vantagem = vantagem < 0 ? 0 : -1; renderAba(); };
+  if ($('#dPriv', c)) $('#dPriv', c).onclick = () => { privado = !privado; renderAba(); };
+}
+let ultimoExpr = '1d20';
+const COR_D = { 4: ['#FF6A3D', '#7A1F0E'], 6: ['#FFB547', '#8A4B08'], 8: ['#3FD8A8', '#0D5C46'], 10: ['#4EA8FF', '#123B70'], 12: ['#17E9D5', '#0A5B54'], 20: ['#C9D6DF', '#3E5560'], 100: ['#FF4D6D', '#6B1023'] };
+const FORMA_D = {
+  4: ['M24 5L44 41H4Z', 'M24 5L24 29M24 29L4 41M24 29L44 41'],
+  6: ['M24 4L43 14V34L24 44L5 34V14Z', 'M5 14L24 24L43 14M24 24V44'],
+  8: ['M24 3L44 24L24 45L4 24Z', 'M4 24H44M24 3L14 24L24 45L34 24Z'],
+  10: ['M24 3L44 20L24 45L4 20Z', 'M4 20L24 27L44 20M24 3V27'],
+  12: ['M24 3L44 17L37 42H11L4 17Z', 'M24 12L34 20L30 33H18L14 20Z M24 3V12M44 17L34 20M37 42L30 33M11 42L18 33M4 17L14 20'],
+  20: ['M24 2L43 13V35L24 46L5 35V13Z', 'M24 2L13 30H35Z M5 13L13 30M43 13L35 30M13 30L24 46L35 30M5 35L13 30M43 35L35 30'],
+  100: ['M16 4L30 16L16 40L2 16Z M32 8L46 20L32 44L18 20Z', 'M2 16L16 22L30 16M18 20L32 26L46 20'],
+};
+function svgDado(n) { const [a, b] = COR_D[n]; const [fora, dentro] = FORMA_D[n]; const id = 'gd' + n; return `<svg viewBox="0 0 48 48"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><path d="${fora}" fill="url(#${id})" stroke="rgba(255,255,255,.55)" stroke-width="1.5" stroke-linejoin="round"/><path d="${dentro}" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1.2" stroke-linejoin="round"/></svg>`; }
+const COR_ATR = { for: '#FF6B6B', des: '#2EE59D', con: '#FFB547', int: '#4EA8FF', sab: '#17E9D5', car: '#FF6FD8' };
+/* --- Notas --- */
+function abaNotas(c) {
+  c.innerHTML = `<div class="sec"><div class="cab"><h3>Notas da mesa</h3></div>
+    <p class="mut">${ehMestre() ? 'Todos os jogadores leem estas notas.' : 'Escritas pelo mestre.'}</p>
+    <textarea id="nComp" style="min-height:180px" ${ehMestre() ? '' : 'readonly'} placeholder="${ehMestre() ? 'Missão, pistas, nomes de lugares…' : 'Nada por enquanto.'}">${esc(S.notas)}</textarea>
+    ${ehMestre() ? `<div class="cab"><h3>Notas do mestre</h3></div><p class="mut">Só você vê. Ficam salvas neste aparelho.</p><textarea id="nMestre" style="min-height:220px" placeholder="Segredos, armadilhas, estatísticas…">${esc(notasMestre)}</textarea>` : ''}</div>`;
+  let t; if (ehMestre()) { $('#nComp', c).oninput = (e) => { clearTimeout(t); t = setTimeout(() => fazer({ k: 'notas', v: e.target.value }), 500); }; $('#nMestre', c).oninput = (e) => { notasMestre = e.target.value; salvar(); }; }
+}
+/* --- Magias (SRD) --- */
+/* ===================== grimório (SRD em português) ===================== */
+const ATR_CONJ = { Mago: 'int', Clérigo: 'sab', Druida: 'sab', Patrulheiro: 'sab', Bardo: 'car', Bruxo: 'car', Feiticeiro: 'car', Paladino: 'car' };
+const FX_DANO = { fogo: 'fogo', frio: 'gelo', elétrico: 'raio', ácido: 'acido', veneno: 'acido', necrótico: 'sombra', psíquico: 'sombra', radiante: 'luz', energia: 'arcano', trovejante: 'impacto', concussão: 'impacto', cortante: 'corte', perfurante: 'estocada' };
+const COR_DANO = { fogo: '#FF6A1F', frio: '#5CC8FF', elétrico: '#6DB8FF', ácido: '#7CFF3A', veneno: '#7CFF3A', necrótico: '#8A3DF0', psíquico: '#D06BFF', radiante: '#FFD86B', energia: '#9B6BFF', trovejante: '#FFB547' };
+const NOME_ATR = { for: 'Força', des: 'Destreza', con: 'Constituição', int: 'Inteligência', sab: 'Sabedoria', car: 'Carisma' };
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const magiaPor = (i) => GRIMORIO.find((m) => m.i === i);
+function conjurador(f) {
+  if (!f) return null; const pb = 2 + Math.floor((Math.max(1, +f.nivel || 1) - 1) / 4); const at = ATR_CONJ[f.classe] || 'int'; const m = mod(f.atr[at]);
+  return { at, mod: m, pb, cd: 8 + pb + m, atq: pb + m, nivel: +f.nivel || 1 };
+}
+function fichaDoToken(t) { return t && t.fichaId ? S.fichas[t.fichaId] : null; }
+function minhaFicha() { const t = S.tokens.find((x) => x.id === tokSel && (x.dono === eu.id || ehMestre()) && x.fichaId); if (t) return S.fichas[t.fichaId]; if (fichaAberta && S.fichas[fichaAberta] && (S.fichas[fichaAberta].dono === eu.id || ehMestre())) return S.fichas[fichaAberta]; return Object.values(S.fichas).find((f) => f.dono === eu.id) || null; }
+function tokenDaFicha(f) { return f && S.tokens.find((t) => t.fichaId === f.id); }
+function danoMagia(m, circ, cj) {
+  let d = null;
+  if (m.ds) { const ks = Object.keys(m.ds).map(Number).sort((a, b) => a - b); const k = ks.filter((x) => x <= circ).pop() ?? ks[0]; d = m.ds[k]; }
+  else if (m.dn) { const ks = Object.keys(m.dn).map(Number).sort((a, b) => a - b); const k = ks.filter((x) => x <= (cj ? cj.nivel : 1)).pop() ?? ks[0]; d = m.dn[k]; }
+  return d ? d.replace(/MOD/g, String(cj ? cj.mod : 0)).replace(/\s/g, '').replace(/\+-/g, '-') : null;
+}
+function curaMagia(m, circ, cj) { if (!m.cura) return null; const ks = Object.keys(m.cura).map(Number).sort((a, b) => a - b); const k = ks.filter((x) => x <= circ).pop() ?? ks[0]; return m.cura[k].replace(/MOD/g, String(cj ? cj.mod : 0)).replace(/\s/g, '').replace(/\+-/g, '-'); }
+// texto com negrito, listas, tabelas e dados clicáveis
+function textoMagia(linhas) {
+  let h = '', tab = null, lista = false; const fecha = () => { if (tab) { h += `<table class="tb-mg">${tab.join('')}</table>`; tab = null; } if (lista) { h += '</ul>'; lista = false; } };
+  const fmt = (t) => esc(t).replace(/\*\*\*(.+?)\*\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>').replace(/\b(\d+d\d+(?:\s*[+−-]\s*\d+)?)\b/g, (x) => `<button class="dado-tx" data-rd="${x.replace(/\s/g, '').replace('−', '-')}">${x}</button>`);
+  linhas.forEach((l) => {
+    if (/^\|/.test(l)) { if (/^\|[-\s|]+\|$/.test(l)) return; if (lista) { h += '</ul>'; lista = false; } const cel = l.replace(/^\||\|$/g, '').split('|').map((x) => x.trim()); tab = tab || []; tab.push(`<tr>${cel.map((x) => (tab.length ? `<td>${fmt(x)}</td>` : `<th>${fmt(x)}</th>`)).join('')}</tr>`); return; }
+    if (/^- /.test(l)) { if (tab) fecha(); if (!lista) { h += '<ul>'; lista = true; } h += `<li>${fmt(l.slice(2))}</li>`; return; }
+    fecha(); if (/^#+\s/.test(l)) h += `<h5>${fmt(l.replace(/^#+\s/, ''))}</h5>`; else if (l.trim()) h += `<p>${fmt(l)}</p>`;
+  });
+  fecha(); return h;
+}
+let mgFiltro = { q: '', nv: '', cl: '', es: '', fic: false }, mgAberta = null;
+function abaMagias(c) {
+  const f = minhaFicha(); const cj = conjurador(f); const minhas = new Set((f && f.magias) || []);
+  const ESCs = [...new Set(GRIMORIO.map((m) => m.e))].sort();
+  c.innerHTML = `<div class="sec"><div class="cab"><h3>Grimório</h3><span class="mut">${GRIMORIO.length} magias</span></div>
+    ${f ? `<div class="conj"><img src="${esc(retratoDe(f))}" alt=""><div><b>${esc(f.nome)}</b><small>${esc(f.classe)} ${f.nivel} · conjura com ${NOME_ATR[cj.at]}</small></div><span class="chip">CD ${cj.cd}</span><span class="chip">Ataque ${sinal(cj.atq)}</span></div>` : '<p class="mut">Crie uma ficha para lançar magias com seus bônus e guardar as suas.</p>'}
+    <input id="mgBusca" placeholder="Buscar magia (português ou inglês)" value="${esc(mgFiltro.q)}">
+    <div class="grade3 mg-f"><select id="mgNivel"><option value="">Círculos</option><option value="0">Truques</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option value="${n}">${n}º círculo</option>`).join('')}</select>
+    <select id="mgClasse"><option value="">Classes</option>${Object.keys(ATR_CONJ).map((k) => `<option>${k}</option>`).join('')}</select>
+    <select id="mgEscola"><option value="">Escolas</option>${ESCs.map((k) => `<option>${k}</option>`).join('')}</select></div>
+    ${f ? `<label class="chk"><input type="checkbox" id="mgFic" ${mgFiltro.fic ? 'checked' : ''} style="width:auto"> Só as magias de ${esc(f.nome)} (${minhas.size})</label>` : ''}
+    <div id="mgLista" class="lista"></div>
+    <p class="aviso">Magias do SRD 5.1 (Wizards of the Coast, CC BY 4.0), traduzidas para o português pela Mindspyre.</p></div>`;
+  $('#mgNivel', c).value = mgFiltro.nv; $('#mgClasse', c).value = mgFiltro.cl; $('#mgEscola', c).value = mgFiltro.es;
+  const lista = $('#mgLista', c);
+  const filtrar = () => {
+    mgFiltro = { q: $('#mgBusca', c).value, nv: $('#mgNivel', c).value, cl: $('#mgClasse', c).value, es: $('#mgEscola', c).value, fic: $('#mgFic', c) ? $('#mgFic', c).checked : false };
+    const q = semAcento(mgFiltro.q);
+    const r = GRIMORIO.filter((m) => (!q || semAcento(m.n).includes(q) || m.en.toLowerCase().includes(q)) && (mgFiltro.nv === '' || m.l === +mgFiltro.nv) && (!mgFiltro.cl || m.cl.includes(mgFiltro.cl)) && (!mgFiltro.es || m.e === mgFiltro.es) && (!mgFiltro.fic || minhas.has(m.i)));
+    lista.innerHTML = r.slice(0, 120).map((m) => `<details class="magia" data-i="${m.i}" ${mgAberta === m.i ? 'open' : ''} style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}"><summary><span><b>${esc(m.n)}</b>${minhas.has(m.i) ? ' <em class="estrela">★</em>' : ''}<small class="en">${esc(m.en)}</small></span><small>${m.l ? m.l + 'º círculo' : 'Truque'} · ${esc(m.e)}${m.conc ? ' · C' : ''}${m.rit ? ' · R' : ''}</small></summary><div class="corpo"></div></details>`).join('') + (r.length > 120 ? `<p class="mut">Mostrando 120 de ${r.length}. Refine a busca.</p>` : '') || '<p class="mut">Nenhuma magia encontrada.</p>';
+    $$('details', lista).forEach((d) => { d.ontoggle = () => { if (d.open) { mgAberta = d.dataset.i; montarMagia(d); } else if (mgAberta === d.dataset.i) mgAberta = null; }; if (d.open) montarMagia(d); });
+  };
+  const montarMagia = (d) => {
+    const m = magiaPor(d.dataset.i); const corpo = $('.corpo', d); const f = minhaFicha(); const cj = conjurador(f); const temSup = m.l > 0 && (m.ds || m.cura || m.sup);
+    corpo.innerHTML = `<div class="mg-meta"><span><em>Tempo</em>${esc(m.t)}</span><span><em>Alcance</em>${esc(m.a)}${m.area ? ` (${({ circulo: 'raio', cone: 'cone', cubo: 'cubo', linha: 'linha' })[m.area[0]]} de ${String(Math.round(m.area[1] * 3) / 10).replace('.', ',')} m)` : ''}</span><span><em>Componentes</em>${m.c.split('').join(', ')}</span><span><em>Duração</em>${m.conc ? 'Concentração, ' : ''}${esc(m.d)}</span></div>
+      ${m.m ? `<p class="mut mg-mat">Material: ${esc(m.m)}</p>` : ''}
+      ${textoMagia(m.desc)}${m.sup ? `<div class="mg-sup"><b>Em círculos superiores.</b> ${textoMagia(m.sup)}</div>` : ''}
+      <p class="mut">${esc(m.cl.join(', '))}${m.rit ? ' · pode ser conjurada como ritual' : ''}</p>
+      <div class="linha2 mg-acoes">${temSup ? `<select class="mg-circ" style="flex:none;width:130px">${[m.l, 2, 3, 4, 5, 6, 7, 8, 9].filter((v, i, a) => v >= m.l && a.indexOf(v) === i).map((n) => `<option value="${n}">${n}º círculo</option>`).join('')}</select>` : ''}
+      <button class="btn p mg-lancar">${svgFx(fxMagia(m))} Lançar</button>${f ? `<button class="btn mg-fic">${(f.magias || []).includes(m.i) ? '★ Na ficha' : '☆ Pôr na ficha'}</button>` : ''}</div>`;
+    $$('[data-rd]', corpo).forEach((b) => (b.onclick = () => rolar(b.dataset.rd, { rotulo: `${m.n}` })));
+    $('.mg-lancar', corpo).onclick = () => lancarMagia(m, $('.mg-circ', corpo) ? +$('.mg-circ', corpo).value : m.l);
+    if ($('.mg-fic', corpo)) $('.mg-fic', corpo).onclick = () => { const a = S.fichas[f.id]; const set = new Set(a.magias || []); set.has(m.i) ? set.delete(m.i) : set.add(m.i); a.magias = [...set]; fazer({ k: 'ficha', f: { ...a } }); toast(set.has(m.i) ? `${m.n} entrou na ficha de ${a.nome}.` : `${m.n} saiu da ficha.`); abaMagias(c); };
+  };
+  ['#mgBusca'].forEach((k) => ($(k, c).oninput = filtrar)); ['#mgNivel', '#mgClasse', '#mgEscola', '#mgFic'].forEach((k) => $(k, c) && ($(k, c).onchange = filtrar));
+  filtrar();
+}
+function fxMagia(m) { if (m.cura) return 'cura'; if (m.dt) return FX_DANO[m.dt] || 'arcano'; return 'luz'; }
+// lança a magia a partir do token do personagem: ataque, teste de resistência, área ou cura
+function lancarMagia(m, circ, tokForcado) {
+  const f = tokForcado ? fichaDoToken(tokForcado) : minhaFicha(); const t = tokForcado || tokenDaFicha(f) || (tokSel && S.tokens.find((x) => x.id === tokSel && podeMover(x)));
+  if (!t) return toast('Coloque o personagem no mapa (ou selecione um token seu) para lançar a magia.');
+  const cj = conjurador(f) || { mod: 0, pb: 2, cd: 12, atq: 4, nivel: 1, at: 'int' }; const quem = t.nome; const fx = fxMagia(m); const dano = danoMagia(m, circ, cj); const cura = curaMagia(m, circ, cj);
+  const rotulo = `${quem} · ${m.n}${m.l && circ > m.l ? ` (${circ}º círculo)` : ''}`;
+  const rolarDano = () => { if (dano) setTimeout(() => rolar(dano, { rotulo: `${rotulo} · dano${m.dt ? ' ' + m.dt : ''}`, semAnim: true }), 260); };
+  if (window.innerWidth <= 900) $('#painel').classList.add('fechado');
+  if (m.area && m.area[0] && !m.atk && (m.cd || dano)) {
+    ferramenta = 'area'; opc.areaTipo = m.area[0]; opc.areaPes = m.area[1]; opc.areaCor = COR_DANO[m.dt] || '#9B6BFF'; opc.magia = { m, rolarDano, rotulo, cj }; montarFerramentas(); montarOpcoes();
+    toast(`${m.n}: arraste no mapa para posicionar a área${m.cd ? ` · TR de ${NOME_ATR[m.cd[0]]} CD ${cj.cd}` : ''}`); return;
+  }
+  if (cura) return pedirAlvo(t, 'cura', m.n, () => setTimeout(() => rolar(cura, { rotulo: `${rotulo} · cura` }), 300));
+  if (m.atk) return pedirAlvo(t, fx, m.n, (alvo) => { rolar(`1d20${sinal(cj.atq)}`, { rotulo: `${rotulo} → ${alvo.nome} (ataque mágico)` }); rolarDano(); });
+  if (m.cd) return pedirAlvo(t, fx, m.n, (alvo) => { toast(`${alvo.nome}: teste de ${NOME_ATR[m.cd[0]]} CD ${cj.cd}${dano ? (m.cd[1] === 'metade' ? ' · metade do dano se passar' : ' · sem dano se passar') : ''}`); if (dano) rolarDano(); else Som.magia(); });
+  if (m.a === 'Pessoal') { tocarFxEm(t, fx === 'luz' ? 'luz' : fx); toast(`${quem} conjurou ${m.n}.`); return; }
+  pedirAlvo(t, fx, m.n, (alvo) => toast(`${quem} conjurou ${m.n} em ${alvo.nome}.`));
+}
+function tocarFxEm(t, fx) { dispararFx(t.id, t.id, fx === 'luz' ? 'cura' : fx); }
+/* ===================== entrada ===================== */
+const CENA = `<svg class="cena" viewBox="0 0 560 280" role="img" aria-label="Ilustração: castelo sob a lua, círculo de runas e um dado de vinte faces brilhando">
+<defs><linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B0F63"/><stop offset=".6" stop-color="#4A1A8C"/><stop offset="1" stop-color="#C23BFF"/></linearGradient>
+<radialGradient id="lua" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFF6DA"/><stop offset=".55" stop-color="#FFE6A8"/><stop offset="1" stop-color="#FFE6A8" stop-opacity="0"/></radialGradient>
+<linearGradient id="d20a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF6FD8"/><stop offset="1" stop-color="#6A1FD9"/></linearGradient>
+<radialGradient id="brilho" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#17E9D5" stop-opacity=".55"/><stop offset="1" stop-color="#17E9D5" stop-opacity="0"/></radialGradient>
+<clipPath id="moldura"><rect width="560" height="280" rx="26"/></clipPath></defs>
+<g clip-path="url(#moldura)"><rect width="560" height="280" fill="url(#ceu)"/>
+<g fill="#fff" opacity=".8"><circle cx="60" cy="40" r="1.4"/><circle cx="130" cy="22" r="1"/><circle cx="210" cy="56" r="1.2"/><circle cx="300" cy="28" r="1"/><circle cx="350" cy="70" r="1.4"/><circle cx="480" cy="30" r="1.2"/><circle cx="530" cy="80" r="1"/><circle cx="25" cy="110" r="1"/></g>
+<circle cx="420" cy="78" r="70" fill="url(#lua)" opacity=".55"/><circle cx="420" cy="78" r="32" fill="#FFF3D2"/><circle cx="410" cy="70" r="6" fill="#F3DFAE"/><circle cx="430" cy="90" r="4" fill="#F3DFAE"/>
+<path d="M0 200 L70 140 L120 175 L190 110 L260 170 L330 125 L400 180 L470 130 L560 190 V280 H0Z" fill="#3A1475"/>
+<path d="M0 225 L90 180 L160 210 L240 170 L320 215 L410 185 L500 220 L560 205 V280 H0Z" fill="#26094F"/>
+<g fill="#160533"><rect x="78" y="128" width="20" height="80"/><rect x="74" y="120" width="28" height="10"/><path d="M74 120l14-22 14 22z"/><rect x="98" y="160" width="62" height="48"/><rect x="160" y="140" width="22" height="68"/><path d="M156 140l15-24 15 24z"/><path d="M98 160h62v-8H98z"/><rect x="118" y="186" width="20" height="22" rx="10"/></g>
+<g fill="#FFB547"><rect x="84" y="140" width="6" height="9" rx="2"/><rect x="166" y="156" width="6" height="9" rx="2"/><rect x="108" y="170" width="5" height="7" rx="2"/><rect x="145" y="170" width="5" height="7" rx="2"/></g>
+<path d="M0 280 L0 250 Q140 228 280 245 T560 240 V280Z" fill="#12062B"/>
+<g transform="translate(330 196)"><ellipse rx="92" ry="22" fill="url(#brilho)"/><ellipse rx="74" ry="16" fill="none" stroke="#17E9D5" stroke-width="2" opacity=".9"/><ellipse rx="56" ry="11" fill="none" stroke="#17E9D5" stroke-width="1.2" stroke-dasharray="4 5" opacity=".8"/>
+<g fill="#7CF5E8" font-family="Urbanist,Arial" font-weight="800" font-size="10" text-anchor="middle" opacity=".9"><text x="-62" y="4">ᚱ</text><text x="62" y="4">ᚢ</text><text x="0" y="-12">ᚾ</text><text x="0" y="18">ᚨ</text></g></g>
+<g transform="translate(330 120)"><ellipse cy="78" rx="30" ry="6" fill="#000" opacity=".35"/>
+<path d="M0 -50 L43 -25 L43 25 L0 50 L-43 25 L-43 -25Z" fill="url(#d20a)" stroke="#FFD6F5" stroke-width="2"/>
+<path d="M0 -50 L-24 6 L24 6Z M-43 -25 L-24 6 M43 -25 L24 6 M-24 6 L0 50 L24 6 M-43 25 L-24 6 M43 25 L24 6" fill="none" stroke="#FFD6F5" stroke-width="1.6" opacity=".85"/>
+<path d="M0 -50 L-24 6 L24 6Z" fill="#fff" opacity=".14"/><text y="-6" text-anchor="middle" font-family="Urbanist,Arial" font-weight="800" font-size="20" fill="#fff">20</text></g>
+<g fill="#160533"><path d="M470 250 l12-46 12 46z"/><path d="M500 250 l16-60 16 60z"/><path d="M20 252 l14-50 14 50z"/></g></g></svg>`;
+function telaEntrada() {
+  $('#mesa').classList.add('oculto'); $('#entrada').classList.remove('oculto');
+  const rec = ls.get('runa_recentes', []);
+  const codHash = (location.hash || '').replace('#', '').toUpperCase();
+  $('#entrada').innerHTML = `<div class="ent-box">
+    <div class="ent-hero"><div class="marca"><svg viewBox="0 0 813 807"><use href="#simb"/></svg><b>MINDSPYRE <span>GAMES</span></b></div>
+      <h1>Runa</h1><p class="ent-sub">mesa de RPG</p>
+      <button class="btn t" id="eAbertura" style="margin:4px 0 18px"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Ver a abertura de novo</button>
+      <p>Mapas jogáveis, névoa de guerra, fichas, dados e iniciativa em um só lugar, ao vivo com o seu grupo. Compatível com a 5ª edição.</p>
+      <div class="ent-tags"><span>Masmorras geradas</span><span>Névoa de guerra</span><span>Fichas 5e</span><span>Jogo solo</span></div></div>
+    <div class="ent-card">
+      <div><label>Seu nome</label><input id="eNome" value="${esc(eu.nome)}" placeholder="Como o grupo te chama"></div>
+      <div><label>Criar mesa como mestre</label><div class="linha2"><input id="eMesa" placeholder="Nome da aventura"><button class="btn p" id="eCriar" style="flex:none">Criar</button></div></div>
+      <div class="ou">ou</div>
+      <div><label>Entrar com código</label><div class="linha2"><input id="eCod" value="${esc(codHash)}" placeholder="ABC123" maxlength="6" style="text-transform:uppercase;letter-spacing:.14em;font-weight:800"><button class="btn t" id="eEntrar" style="flex:none">Entrar</button></div></div>
+      <button class="btn" id="eSolo">Jogar sozinho neste aparelho</button>
+      ${rec.length ? `<div><label>Mesas recentes</label><div class="recentes">${rec.slice(0, 5).map((r) => `<button data-r="${esc(r.codigo)}" data-p="${r.papel}" data-s="${r.solo ? 1 : 0}"><span>${esc(r.nome)}</span><small>${r.solo ? 'solo' : r.papel === 'mestre' ? 'mestre · ' + esc(r.codigo) : 'jogador · ' + esc(r.codigo)}</small></button>`).join('')}</div></div>` : ''}
+    </div></div>`;
+  const nome = () => { const n = $('#eNome').value.trim(); if (!n) { toast('Digite o seu nome.'); $('#eNome').focus(); return null; } eu.nome = n; const g = ls.get('runa_eu', {}); g.nome = n; ls.set('runa_eu', { ...g, nome: n, id: g.id || eu.id }); return n; };
+  $('#eCriar').onclick = () => { if (!nome()) return; const nm = $('#eMesa').value.trim() || 'Nova aventura'; const cod = gerarCodigo(); S = estadoVazio(nm, cod); entrar({ codigo: cod, papel: 'mestre' }); };
+  $('#eSolo').onclick = () => { if (!nome()) return; const cod = 'SOLO' + gerarCodigo().slice(0, 4); S = estadoVazio('Aventura solo', cod); entrar({ codigo: cod, papel: 'mestre', solo: true }); };
+  $('#eEntrar').onclick = () => { if (!nome()) return; const cod = $('#eCod').value.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(cod)) return toast('O código tem 6 letras ou números.'); S = null; entrar({ codigo: cod, papel: 'jogador' }); };
+  $('#eAbertura').onclick = () => abertura(() => { const n = $('#eNome'); if (n) n.focus(); });
+  $('#eMesa').onkeydown = (e) => { if (e.key === 'Enter') $('#eCriar').click(); };
+  $('#eCod').onkeydown = (e) => { if (e.key === 'Enter') $('#eEntrar').click(); };
+  $$('[data-r]').forEach((b) => (b.onclick = () => {
+    if (!nome()) return; const cod = b.dataset.r, papel = b.dataset.p, solo = b.dataset.s === '1';
+    if (papel === 'mestre') { const s = ls.get('runa_mesa_' + cod, null); if (!s) return toast('Esta mesa não está mais salva neste aparelho.'); S = s; entrar({ codigo: cod, papel, solo }); }
+    else { S = null; entrar({ codigo: cod, papel }); }
+  }));
+}
+function entrar(m) {
+  Som.ambiente(false); MESA = m; eu.id = idPara(m.codigo, m.papel); sincronizado = false; cam.ajustada = false; tokSel = null; fichaAberta = null; aba = 'mesa'; logPrivado.length = 0;
+  if (m.papel === 'mestre') {
+    S.mestre = eu.id; notasMestre = ls.get('runa_nm_' + m.codigo, '') || '';
+    const im = ls.get('runa_img_' + m.codigo, null); imgMapa = null; imgDataURL = null;
+    if (im && S.mapa.tipo === 'imagem' && im.ver === S.mapa.imgVer) carregarImagemMapa(im.d, false);
+    prepararMapa(); salvar();
+  } else { S = estadoVazio('Conectando…', m.codigo); S.mestre = '?'; }
+  const rec = ls.get('runa_recentes', []).filter((r) => r.codigo !== m.codigo); rec.unshift({ codigo: m.codigo, nome: S.nome, papel: m.papel, solo: !!m.solo, ts: Date.now() }); ls.set('runa_recentes', rec.slice(0, 8));
+  history.replaceState(null, '', location.pathname + (m.solo ? '' : '#' + m.codigo));
+  montarMesa(); rede.iniciar(m.codigo);
+  if (m.papel === 'jogador') abrirAba('fichas');
+}
+function sair() { rede.parar(); clearInterval(helloT); clearInterval(hbT); MESA = null; S = null; history.replaceState(null, '', location.pathname); $('#mesa').innerHTML = ''; telaEntrada(); }
+// guarda o nome da mesa nos recentes quando o jogador sincroniza
+setInterval(() => { if (MESA && S && MESA.papel === 'jogador' && sincronizado) { const rec = ls.get('runa_recentes', []); const r = rec.find((x) => x.codigo === MESA.codigo); if (r && r.nome !== S.nome) { r.nome = S.nome; ls.set('runa_recentes', rec); } } }, 4000);
+
+document.addEventListener('pointerdown', () => Som.destravar(), { once: true });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && alvoModo) { cancelarAlvo(); toast('Ataque cancelado.'); } });
+window.addEventListener('DOMContentLoaded', () => { telaEntrada(); abertura(() => { const n = $('#eNome'); if (n) n.focus(); }); requestAnimationFrame(desenhar); if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.RUNA_PREVIA) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
