@@ -330,7 +330,7 @@ function desenhar(tq) {
   // pincel de névoa
   if (pincel && pincel.cells.size) { ctx.fillStyle = pincel.on ? 'rgba(23,233,213,.25)' : 'rgba(255,92,138,.25)'; pincel.cells.forEach((c) => { const [x, y] = c.split(',').map(Number); ctx.fillRect(x * CS, y * CS, CS, CS); }); }
   // token sendo arrastado
-  if (arrasto && arrasto.tok) { const t = arrasto.tok; ctx.globalAlpha = 0.75; desenharToken({ ...t, x: arrasto.wx / CS - 0.5, y: arrasto.wy / CS - 0.5 }, false, true); ctx.globalAlpha = 1; }
+  if (arrasto && arrasto.tok && arrasto.moveu) { const t = arrasto.tok; ctx.globalAlpha = 0.75; desenharToken({ ...t, x: arrasto.wx / CS - 0.5, y: arrasto.wy / CS - 0.5 }, false, true); ctx.globalAlpha = 1; }
   // efêmeros
   efs.forEach((e) => {
     if (e.tipo === 'regua') desenharRegua(e.a, e.b, e.cor || '#FFC857');
@@ -435,7 +435,7 @@ function ligarMapa() {
     if (ferramenta === 'area') { areaTmp = { id: uid(), tipo: opc.areaTipo, pes: opc.areaPes, cor: opc.areaCor, x: wx, y: wy, dx: 1, dy: 0, dono: eu.id }; if (opc.areaTipo === 'circulo' || opc.areaTipo === 'cubo') { const c = [Math.round(wx / CS) * CS, Math.round(wy / CS) * CS]; areaTmp.x = c[0]; areaTmp.y = c[1]; } pedirDesenho(); return; }
     const t = tokenEm(wx, wy);
     if (!t && MAS && (ferramenta === 'mover' || ferramenta === 'criatura')) { const px = Math.floor(wx / CS), py = Math.floor(wy / CS); if (px >= 0 && py >= 0 && px < MAS.W && py < MAS.H && MAS.g[py * MAS.W + px] === 2 && (ehMestre() || revelado(px, py))) { const c = px + ',' + py; fazer({ k: 'porta', c, v: !(S.portas || {})[c] }); return; } }
-    if (t) { selecionarToken(t.id); if (podeMover(t)) { arrasto = { tok: t, wx, wy, moveu: false }; return; } }
+    if (t) { if (podeMover(t)) { arrasto = { tok: t, wx, wy, x0: wx, y0: wy, moveu: false }; return; } selecionarToken(t.id); }
     else selecionarToken(null);
     arrasto = { pan: true, sx: e.offsetX, sy: e.offsetY, cx: cam.x, cy: cam.y };
   });
@@ -450,7 +450,7 @@ function ligarMapa() {
     if (areaTmp) { areaTmp.dx = wx - areaTmp.x; areaTmp.dy = wy - areaTmp.y; if (Math.hypot(areaTmp.dx, areaTmp.dy) < 1) { areaTmp.dx = 1; areaTmp.dy = 0; } pedirDesenho(); return; }
     if (!arrasto) return;
     if (arrasto.pan) { cam.x = arrasto.cx - (e.offsetX - arrasto.sx) / cam.z; cam.y = arrasto.cy - (e.offsetY - arrasto.sy) / cam.z; pedirDesenho(); return; }
-    if (arrasto.tok) { arrasto.wx = wx; arrasto.wy = wy; arrasto.moveu = true; pedirDesenho(); }
+    if (arrasto.tok) { arrasto.wx = wx; arrasto.wy = wy; if (!arrasto.moveu && Math.hypot(wx - arrasto.x0, wy - arrasto.y0) * cam.z > 8) arrasto.moveu = true; if (arrasto.moveu) pedirDesenho(); }
   });
   const fim = (e) => {
     ponteiros.delete(e.pointerId); if (pinch) { if (ponteiros.size < 2) pinch = null; return; }
@@ -464,7 +464,7 @@ function ligarMapa() {
       x = clamp(x, 0, S.mapa.cols - tam); y = clamp(y, 0, S.mapa.rows - tam);
       if (MAS && !ehMestre() && !passa(x, y)) toast(MAS.g[y * MAS.W + x] === 2 ? 'A porta está fechada. Toque nela para abrir.' : 'Esse espaço está bloqueado.');
       else fazer({ k: 'tokMove', id: t.id, x, y });
-    }
+    } else if (arrasto && arrasto.tok) selecionarToken(arrasto.tok.id); // toque rápido: abre o quadro
     arrasto = null; pedirDesenho();
   };
   cv.addEventListener('pointerup', fim); cv.addEventListener('pointercancel', fim);
@@ -664,7 +664,8 @@ function mostrarTokInfo() {
   if (t.conds && t.conds.length) h += `<div class="chips">${t.conds.map((c) => `<span class="chip c">${esc(c)}</span>`).join('')}</div>`;
   const podeEditarPV = ehMestre() || t.dono === eu.id;
   if (podeEditarPV && t.pvMax) h += `<div class="linha2 ti-rap"><button class="btn peq x" data-pv="-5">−5</button><button class="btn peq x" data-pv="-1">−1</button><button class="btn peq" data-pv="1">+1</button><button class="btn peq" data-pv="5">+5</button></div>`;
-  if (ehMestre() && b && b.at.length) h += `<div class="ataques ti-rap">${b.at.map((a, i) => `<button class="atq" data-at="${i}"><b>${esc(a[0])}</b><span>${sinal(a[1])} · ${esc(a[2])}</span></button>`).join('')}</div>`;
+  const ats = t.at || (b ? b.at : []);
+  if (ehMestre() && ats.length) h += `<div class="ataques ti-rap">${ats.map((a, i) => `<button class="atq" data-at="${i}"><b>${esc(a[0])}</b><span>${sinal(a[1])} · ${esc(a[2])}</span></button>`).join('')}</div>`;
   const fT = fichaDoToken(t); const armas = fT && podeMover(t) ? (fT.sacola || []).filter((x) => x.c === 'arma' && x.dano) : [];
   if (armas.length) h += `<div class="fxs-t">Armas</div><div class="ataques ti-rap">${armas.map((it) => { const a = ataqueArma(fT, it); return `<button class="atq" data-arma="${it.id}"><b>${esc(it.n)}${(it.qtd || 1) > 1 ? ' ×' + it.qtd : ''}</b><span>${sinal(a.atq)} · ${esc(a.dano)} ${esc(it.td || '')}</span></button>`; }).join('')}</div>`;
   if (fT && podeMover(t) && (fT.magias || []).length) h += `<div class="fxs-t">Magias</div><div class="mg-fic-l ti">${(fT.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l).map((m) => `<button class="mgb" data-tmg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>`;
@@ -676,7 +677,7 @@ function mostrarTokInfo() {
   if ($('#tiMais')) $('#tiMais').onclick = () => { tiExpandido = !tiExpandido; mostrarTokInfo(); };
   $('#tiX').onclick = () => selecionarToken(null);
   $$('[data-pv]', box).forEach((bt) => (bt.onclick = () => ajustarPV(t, +bt.dataset.pv)));
-  $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = b.at[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); const d = (a[2].match(/\d+d\d+(?:\s*[+-]\s*\d+)?/g) || []).map((x) => x.replace(/\s/g, '')).join('+'); resolverAtaque(`${t.nome} · ${a[0]}`, alvo, a[1], d); }); }));
+  $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = ats[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); const d = (a[2].match(/\d+d\d+(?:\s*[+-]\s*\d+)?/g) || []).map((x) => x.replace(/\s/g, '')).join('+'); resolverAtaque(`${t.nome} · ${a[0]}`, alvo, a[1], d); }); }));
   $$('[data-arma]', box).forEach((bt) => (bt.onclick = () => { const fA = fichaDoToken(t); const it = fA && (fA.sacola || []).find((x) => x.id === bt.dataset.arma); if (it) atacarComArma(t, fA, it); }));
   $$('[data-fx]', box).forEach((bt) => (bt.onclick = () => pedirAlvo(t, bt.dataset.fx, bt.title)));
   $$('[data-tmg]', box).forEach((bt) => (bt.onclick = () => { const m = magiaPor(bt.dataset.tmg); lancarMagia(m, m.l, t); }));
@@ -899,10 +900,17 @@ function editarCriatura(t) {
       <div><label>Nome</label><input id="cNome" value="${esc(t.nome)}" placeholder="Ex.: Guardião da cripta"></div>
       <div class="grade2"><div><label>Tipo</label><select id="cTipo">${TIPOS.map((x) => `<option ${x === t.tipo ? 'selected' : ''}>${x}</option>`).join('')}</select></div><div><label>Tamanho</label><select id="cTam"><option value="1">Médio ou menor</option><option value="2">Grande (2×2)</option><option value="3">Enorme (3×3)</option><option value="4">Imenso (4×4)</option></select></div></div>
       <div class="grade3"><div><label>PV</label><input id="cPV" type="number" value="${t.pvMax || 0}"></div><div><label>CA</label><input id="cCA" type="number" value="${t.ca || 10}"></div><div><label>Bônus inic.</label><input id="cIni" type="number" value="${t.ini || 0}"></div></div>
+      <div><label>Ataques</label><div id="cAtks" class="c-atks"></div><button class="btn peq" id="cAddAt" type="button">+ Ataque</button><p class="mut" style="margin:4px 0 0">Ex.: Garra · +4 · 1d6+2 cortante. O tipo de dano escolhe o efeito no mapa.</p></div>
     </div>
     <div class="grade2">${novo ? '<div><label>Quantidade</label><input id="cQtd" type="number" min="1" max="20" value="1"></div>' : '<div></div>'}<label class="ck-l"><input id="cOc" type="checkbox" ${t.oculto ? 'checked' : ''}> Oculta dos jogadores</label></div>
     <button class="btn p" id="cOk">${novo ? 'Colocar no mapa' : 'Salvar'}</button>`, (m) => {
     $('#cTam', m).value = String(t.tam || 1);
+    // ataques: os da própria criatura, ou os do bestiário ao editar uma criatura de lá
+    const bRef = t.ref && BESTIARIO.find((x) => x.i === t.ref); let atks = (t.at || (bRef ? bRef.at : []) || []).map((a) => [...a]);
+    const lerAtks = () => { atks = $$('.c-atk', m).map((r) => [$('.ca-n', r).value.trim(), +$('.ca-b', r).value || 0, $('.ca-d', r).value.trim()]); };
+    const desenharAtks = () => { $('#cAtks', m).innerHTML = atks.map((a, i) => `<div class="c-atk"><input class="ca-n" placeholder="Nome" value="${esc(a[0])}"><input class="ca-b" type="number" placeholder="+0" value="${a[1]}"><input class="ca-d" placeholder="1d6+2 cortante" value="${esc(a[2])}"><button class="btn peq x" data-rmat="${i}" type="button">✕</button></div>`).join('');
+      $$('[data-rmat]', m).forEach((b_) => (b_.onclick = () => { lerAtks(); atks.splice(+b_.dataset.rmat, 1); desenharAtks(); })); };
+    desenharAtks(); $('#cAddAt', m).onclick = () => { lerAtks(); atks.push(['', 0, '']); desenharAtks(); const ns = $$('.ca-n', m); ns[ns.length - 1].focus(); };
     const trocaModo = (md) => { modo = md; $$('[data-md]', m).forEach((b) => b.classList.toggle('on', b.dataset.md === md)); $('#cB', m).classList.toggle('oculto', md !== 'b'); $('#cP', m).classList.toggle('oculto', md !== 'p'); if ($('#cC', m)) $('#cC', m).classList.toggle('oculto', md !== 'c'); if ($('#cQtd', m)) $('#cQtd', m).closest('div').style.visibility = md === 'c' ? 'hidden' : ''; };
     let npcSel = null; $$('[data-npc]', m).forEach((bt) => (bt.onclick = () => { npcSel = bt.dataset.npc; $$('[data-npc]', m).forEach((x) => x.classList.toggle('on', x === bt)); }));
     $$('[data-md]', m).forEach((b) => (b.onclick = () => trocaModo(b.dataset.md)));
@@ -930,7 +938,8 @@ function editarCriatura(t) {
       if (novo && modo === 'c') { if (!npcSel) return toast('Escolha um personagem da lista.'); const [cid, k] = npcSel.split(':'); const base = baseNpc(CAMPANHAS.find((c) => c.id === cid), k); if (base) colocarCriaturas(base, 1, oc); fecharModal(); return; }
       if (novo && modo === 'b') { if (!escolhido) return toast('Escolha uma criatura da lista.'); const b = escolhido; colocarCriaturas({ nome: b.n, tipo: b.t, ref: b.i, pvMax: b.pv, ca: b.ca, ini: b.ini, tam: b.tam, cor: PAL_TIPO[b.t] ? PAL_TIPO[b.t][0] : '#17E9D5', img: null }, q, oc); fecharModal(); return; }
       const tipo = $('#cTipo', m).value;
-      const base = { nome: $('#cNome', m).value.trim() || 'Criatura', tipo, pvMax: +$('#cPV', m).value || 0, ca: +$('#cCA', m).value || 10, ini: +$('#cIni', m).value || 0, tam: +$('#cTam', m).value, cor: PAL_TIPO[tipo] ? PAL_TIPO[tipo][0] : '#17E9D5', img: imgNova };
+      lerAtks(); const at = atks.filter((a) => a[0] && /\d+d\d+|^\d/.test(a[2]));
+      const base = { nome: $('#cNome', m).value.trim() || 'Criatura', tipo, pvMax: +$('#cPV', m).value || 0, ca: +$('#cCA', m).value || 10, ini: +$('#cIni', m).value || 0, tam: +$('#cTam', m).value, cor: PAL_TIPO[tipo] ? PAL_TIPO[tipo][0] : '#17E9D5', img: imgNova, at };
       if (novo) colocarCriaturas(base, q, oc); else fazer({ k: 'tokSet', t: { id: t.id, ...base, oculto: oc, pv: Math.min(t.pv, base.pvMax) } });
       fecharModal();
     };
@@ -1104,8 +1113,8 @@ function fichaEditor(c, f) {
     ${pode ? `<div class="linha2"><button class="btn peq x" data-pv="-5">Dano 5</button><button class="btn peq x" data-pv="-1">Dano 1</button><button class="btn peq" data-pv="1">Cura 1</button><button class="btn peq" data-pv="5">Cura 5</button></div>` : ''}
     <div class="mut">Bônus de proficiência ${sinal(pb)} · Deslocamento ${f.desloc || 30} pés · Iniciativa ${sinal(mod(f.atr.des))}</div>
     <div class="grade3">${ATRS.map(([k, s]) => `<div class="atr" style="--ac:${COR_ATR[k]}"><small>${s}</small><input type="number" data-a="${k}" value="${f.atr[k]}" ${dis}><button data-rola="${k}">${sinal(mod(f.atr[k]))}</button></div>`).join('')}</div>
-    <div><label>Salvaguardas</label><div class="peric">${ATRS.map(([k, s, n]) => { const b = mod(f.atr[k]) + (f.salv[k] ? pb : 0); return `<div><input type="checkbox" data-s="${k}" ${f.salv[k] ? 'checked' : ''} ${dis}><span>${n}</span><button data-rs="${k}">${sinal(b)}</button></div>`; }).join('')}</div></div>
-    <div><label>Perícias</label><div class="peric">${PERICIAS.map(([n, a]) => { const b = mod(f.atr[a]) + (f.prof[n] ? pb : 0); return `<div><input type="checkbox" data-p="${esc(n)}" ${f.prof[n] ? 'checked' : ''} ${dis}><span>${n} <em>${a.toUpperCase()}</em></span><button data-rp="${esc(n)}">${sinal(b)}</button></div>`; }).join('')}</div></div>
+    <div><label>Salvaguardas</label><div class="peric">${ATRS.map(([k, s, n]) => { const b = mod(f.atr[k]) + (f.salv[k] ? pb : 0); return `<div><input type="checkbox" data-s="${k}" ${f.salv[k] ? 'checked' : ''} ${dis}><span>${n}</span><button data-rs="${k}" style="background:${hexA(COR_ATR[k], 0.2)};color:${COR_ATR[k]};border-color:${hexA(COR_ATR[k], 0.5)}">${sinal(b)}</button></div>`; }).join('')}</div></div>
+    <div><label>Perícias</label><div class="peric">${PERICIAS.map(([n, a]) => { const b = mod(f.atr[a]) + (f.prof[n] ? pb : 0); return `<div><input type="checkbox" data-p="${esc(n)}" ${f.prof[n] ? 'checked' : ''} ${dis}><span>${n} <em>${a.toUpperCase()}</em></span><button data-rp="${esc(n)}" style="background:${hexA(COR_ATR[a], 0.2)};color:${COR_ATR[a]};border-color:${hexA(COR_ATR[a], 0.5)}">${sinal(b)}</button></div>`; }).join('')}</div></div>
     <div><label>Condições</label><div class="conds">${CONDICOES.map((n) => `<button data-cd="${n}" class="${f.conds.includes(n) ? 'on' : ''}" ${dis}>${n}</button>`).join('')}</div></div>
     ${(() => { const cj = conjurador(f); const ms = (f.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l || a.n.localeCompare(b.n)); return `<div><label>Magias · CD ${cj.cd} · ataque ${sinal(cj.atq)} (${NOME_ATR[cj.at]})</label>${ms.length ? `<div class="mg-fic-l">${ms.map((m) => `<button class="mgb" data-mg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>` : '<p class="mut">Nenhuma magia ainda.</p>'}<button class="btn peq" id="fGrim">Abrir o grimório</button></div>`; })()}
     ${sacolaHTML(f, pode)}
@@ -1170,7 +1179,7 @@ function abaCombate(c) {
 let vantagem = 0, privado = false; const logPrivado = [];
 function rolar(expr, o = {}) {
   const txt = String(expr).replace(/\s+/g, '').toLowerCase(); if (!/^[0-9d+\-]+$/.test(txt)) { toast('Use o formato 2d6+3.'); return null; }
-  const termos = txt.match(/[+\-]?[^+\-]+/g) || []; let total = 0; const det = []; let nat = null; const vistos = [];
+  const termos = txt.match(/[+\-]?[^+\-]+/g) || []; let total = 0; const det = []; let nat = null; const vistos = []; const conta = [];
   const ver = (f, v) => { if (f === 100) { vistos.push({ f: 10, tipo: 'dezenas', rotulo: v === 100 ? '00' : String(Math.floor((v % 100) / 10) * 10).padStart(2, '0') }); vistos.push({ f: 10, rotulo: String(v % 10) }); } else if (f === 10) vistos.push({ f: 10, rotulo: String(v % 10) }); else if ([4, 6, 8, 12, 20].includes(f)) vistos.push({ f, v }); };
   for (const t of termos) {
     const s = t[0] === '-' ? -1 : 1; const v = t.replace(/^[+\-]/, '');
@@ -1178,16 +1187,27 @@ function rolar(expr, o = {}) {
       let [n, f] = v.split('d'); n = clamp(+n || 1, 1, 100); f = clamp(+f || 20, 2, 1000);
       if (n === 1 && f === 20 && (o.vant ?? vantagem) !== 0 && termos.filter((x) => x.includes('d')).length === 1) {
         const a = 1 + Math.floor(Math.random() * 20), b = 1 + Math.floor(Math.random() * 20); const vv = (o.vant ?? vantagem) > 0 ? Math.max(a, b) : Math.min(a, b);
-        ver(20, a); ver(20, b); nat = vv; total += s * vv; det.push(`[${a}, ${b}] ${(o.vant ?? vantagem) > 0 ? 'vantagem' : 'desvantagem'}`);
-      } else { const rs = []; for (let i = 0; i < n; i++) { const v_ = 1 + Math.floor(Math.random() * f); rs.push(v_); ver(f, v_); } if (n === 1 && f === 20) nat = rs[0]; total += s * rs.reduce((a, b) => a + b, 0); det.push(`${s < 0 ? '−' : ''}[${rs.join(', ')}]`); }
-    } else { total += s * (+v || 0); det.push(`${s < 0 ? '−' : '+'}${v}`); }
+        ver(20, a); ver(20, b); nat = vv; total += s * vv; det.push(`[${a}, ${b}] ${(o.vant ?? vantagem) > 0 ? 'vantagem' : 'desvantagem'}`); conta.push({ s, txt: `${vv} (${(o.vant ?? vantagem) > 0 ? 'vantagem' : 'desvantagem'}: ${a} e ${b})` });
+      } else { const rs = []; for (let i = 0; i < n; i++) { const v_ = 1 + Math.floor(Math.random() * f); rs.push(v_); ver(f, v_); } if (n === 1 && f === 20) nat = rs[0]; total += s * rs.reduce((a, b) => a + b, 0); det.push(`${s < 0 ? '−' : ''}[${rs.join(', ')}]`); conta.push({ s, txt: rs.length > 1 ? `(${rs.join(' + ')})` : String(rs[0]) }); }
+    } else { total += s * (+v || 0); det.push(`${s < 0 ? '−' : '+'}${v}`); if (+v) conta.push({ s, txt: String(+v) }); }
   }
   const e = { id: uid(), quemId: eu.id, quem: ehMestre() && !MESA.solo ? 'Mestre' : eu.nome || 'Jogador', rotulo: o.rotulo || '', expr: txt, total, det: det.join(' '), nat, t: Date.now(), priv: privado && ehMestre() && !o.publico };
   if (!o.semAnim) Dados3D.mostrar(vistos, nat === 20 ? 'crit' : nat === 1 ? 'falha' : null);
   if (e.priv) { logPrivado.unshift(e); toast(`Rolagem secreta: ${total}`); if (aba === 'dados') renderAba(); }
   else fazer({ k: 'roll', e });
-  if (aba !== 'dados' && !o.silencioso) toast(`${e.rotulo ? e.rotulo + ': ' : ''}${total}${nat === 20 ? ' · 20 natural!' : nat === 1 ? ' · 1 natural' : ''}`);
+  if (!o.silencioso && !e.priv) {
+    // a conta inteira em destaque quando os dados param: dado + bônus = total
+    const txtConta = conta.map((c, i) => (i === 0 ? (c.s < 0 ? '− ' : '') : c.s < 0 ? ' − ' : ' + ') + c.txt).join('');
+    setTimeout(() => mostrarConta(e.rotulo || e.expr, conta.length > 1 ? `${txtConta} = ${total}` : String(total), nat), o.semAnim ? 0 : 1400);
+  }
   return e;
+}
+let contaT;
+function mostrarConta(rotulo, conta, nat) {
+  let el = $('#contaRol'); if (!el) { document.body.insertAdjacentHTML('beforeend', '<div id="contaRol" class="oculto" role="status"></div>'); el = $('#contaRol'); }
+  el.className = nat === 20 ? 'crit' : nat === 1 ? 'falha' : '';
+  el.innerHTML = `<small>${esc(rotulo)}</small><b>${esc(conta)}</b>${nat === 20 ? '<em>20 natural!</em>' : nat === 1 ? '<em>1 natural</em>' : ''}`;
+  el.onclick = () => el.classList.add('oculto'); clearTimeout(contaT); contaT = setTimeout(() => el.classList.add('oculto'), 4200);
 }
 function abaDados(c) {
   Dados3D.carregar();

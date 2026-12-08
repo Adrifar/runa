@@ -442,3 +442,15 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 .ti-nota{margin:0;font-size:12.5px;line-height:1.4;color:#FFE2B0;background:rgba(255,181,71,.08);border-left:3px solid #FFB547;padding:6px 8px;border-radius:0 8px 8px 0}
 .npcs .it.on{border-color:#17E9D5;background:rgba(23,233,213,.1)}
 .npcs .it em.chip{font-style:normal;font-size:10px;padding:1px 6px;margin-left:4px}
+/* conta da rolagem em destaque */
+#contaRol{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:60;min-width:220px;max-width:calc(100% - 24px);text-align:center;padding:12px 20px;border-radius:18px;background:rgba(8,26,32,.95);border:1.5px solid rgba(23,233,213,.5);box-shadow:0 14px 40px rgba(0,0,0,.5);cursor:pointer;animation:contaIn .25s ease}
+#contaRol small{display:block;color:var(--suave);font-size:12.5px;margin-bottom:2px}
+#contaRol b{font-family:Urbanist,Arial,sans-serif;font-size:28px;letter-spacing:.02em;color:#fff}
+#contaRol em{display:block;font-style:normal;font-weight:800;font-size:13px;margin-top:2px}
+#contaRol.crit{border-color:#FFB547}#contaRol.crit em{color:#FFB547}#contaRol.falha{border-color:#FF6B85}#contaRol.falha em{color:#FF6B85}
+@keyframes contaIn{from{opacity:0;transform:translate(-50%,8px)}}
+@media (max-width:900px){#contaRol{bottom:calc(76px + env(safe-area-inset-bottom))}}
+/* ataques da criatura personalizada */
+.c-atks{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+.c-atk{display:grid;grid-template-columns:1.3fr .6fr 1.6fr auto;gap:6px;align-items:center}
+.c-atk input{padding:8px;min-width:0}
