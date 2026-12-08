@@ -329,3 +329,5 @@ button.atq:hover{border-color:var(--rubi);background:rgba(255,77,109,.16)}
 .mg-fic-l.ti{max-height:180px;overflow:auto}
 .fx-arcano{--c:#B07CFF}
 body:has(#mesa){overflow:hidden}
+
+#btAjuda{text-decoration:none;color:inherit;font-weight:800;font-size:15px;min-width:32px;text-align:center}

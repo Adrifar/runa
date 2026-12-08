@@ -490,6 +490,7 @@ function montarMesa() {
     <div class="on" id="conexao"><i></i><span></span></div>
     <div class="esp"></div>
     <span class="papel ${ehMestre() ? '' : 'j'}">${MESA.solo ? 'Solo' : ehMestre() ? 'Mestre' : 'Jogador'}</span>
+    <a class="btn peq" id="btAjuda" href="/manual.html" target="_blank" rel="noopener" title="Manual do Runa" aria-label="Ajuda">?</a>
     <button class="btn peq" id="btSom" title="Ligar ou desligar o som" aria-label="Som">${Som.mudo ? ICO_MUDO : ICO_SOM}</button>
     <button class="btn peq" id="btSair">Sair</button>
   </header>
@@ -1091,6 +1092,7 @@ function telaEntrada() {
     <div class="ent-hero"><div class="marca"><svg viewBox="0 0 813 807"><use href="#simb"/></svg><b>MINDSPYRE <span>GAMES</span></b></div>
       <h1>Runa</h1><p class="ent-sub">mesa de RPG</p>
       <button class="btn t" id="eAbertura" style="margin:4px 0 18px"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Ver a abertura de novo</button>
+      <a class="btn t" id="eManual" href="/manual.html" target="_blank" rel="noopener" style="margin:-10px 0 18px;text-decoration:none;color:inherit"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h7"/></svg>Manual do jogo</a>
       <p>Mapas jogáveis, névoa de guerra, fichas, dados e iniciativa em um só lugar, ao vivo com o seu grupo. Compatível com a 5ª edição.</p>
       <div class="ent-tags"><span>Masmorras geradas</span><span>Névoa de guerra</span><span>Fichas 5e</span><span>Jogo solo</span></div></div>
     <div class="ent-card">

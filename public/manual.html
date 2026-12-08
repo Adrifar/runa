@@ -1,0 +1,370 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manual do Runa · Mindspyre</title><meta name="theme-color" content="#0b2b33"><link rel="icon" href="/icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/urbanist@5/800.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito-sans@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito-sans@5/700.css">
+<style>
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font:16px/1.65 'Nunito Sans',Arial,sans-serif;color:#e6f3f1;background:radial-gradient(1200px 600px at 10% -10%,#17505c,transparent),radial-gradient(900px 500px at 110% 10%,#3a1f5c,transparent),#0b2228}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:12px 20px;background:rgba(10,38,46,.9);backdrop-filter:blur(10px);border-bottom:2px solid transparent;border-image:linear-gradient(90deg,#17E9D5,#3FD8A8,#FFB547,#FF6A3D) 1}
+header b{font-family:Urbanist,Arial,sans-serif;font-weight:800;font-size:20px;flex:1}
+header a{color:#0b2228;background:#17E9D5;text-decoration:none;font-weight:700;padding:7px 14px;border-radius:10px}
+.wrap{display:grid;grid-template-columns:240px 1fr;gap:32px;max-width:1100px;margin:0 auto;padding:28px 20px 80px}
+nav{position:sticky;top:76px;align-self:start;display:flex;flex-direction:column;gap:2px}
+nav a{color:#a9cfca;text-decoration:none;padding:6px 10px;border-radius:8px;font-size:14px}nav a:hover{background:rgba(23,233,213,.12);color:#fff}
+main{min-width:0}h1{font-family:Urbanist,Arial,sans-serif;font-size:40px;margin:0 0 4px}
+.sub{color:#9fc4bf;margin:0 0 20px}
+h2{font-family:Urbanist,Arial,sans-serif;font-size:26px;margin:40px 0 10px;color:#fff;scroll-margin-top:80px}
+h2::before{content:"";display:block;width:44px;height:3px;margin-bottom:10px;background:linear-gradient(90deg,#17E9D5,#FFB547)}
+strong{color:#fff}a{color:#17E9D5}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:15px;background:rgba(255,255,255,.04);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid rgba(255,255,255,.08);vertical-align:top}th{background:rgba(23,233,213,.12);color:#fff}
+ul,ol{padding-left:22px}li{margin:4px 0}
+@media(max-width:800px){.wrap{grid-template-columns:1fr}nav{position:static;flex-direction:row;flex-wrap:wrap}h1{font-size:32px}}
+</style></head><body>
+<header><b>Manual do Runa</b><a href="/">Abrir a mesa</a></header>
+<div class="wrap"><nav><a href="#o-que-e-o-runa">O que é o Runa</a><a href="#primeiros-passos">Primeiros passos</a><a href="#a-tela-da-mesa">A tela da mesa</a><a href="#mapas">Mapas</a><a href="#mapa-vivo-animar-o-mapa">Mapa vivo: animar o mapa</a><a href="#nevoa-de-guerra">Névoa de guerra</a><a href="#personagens-e-fichas">Personagens e fichas</a><a href="#criaturas">Criaturas</a><a href="#combate">Combate</a><a href="#grimorio-e-magias">Grimório e magias</a><a href="#dados">Dados</a><a href="#notas-salvar-e-jogar-online">Notas, salvar e jogar online</a><a href="#dicas-para-o-mestre">Dicas para o mestre</a><a href="#perguntas-frequentes">Perguntas frequentes</a><a href="#creditos">Créditos</a></nav><main><h1>Manual do Runa</h1><p class="sub">Mesa de RPG da Mindspyre</p>
+<h2 id="o-que-e-o-runa">O que é o Runa</h2>
+<p>O Runa é a mesa virtual de RPG da Mindspyre, compatível com a 5ª edição de D&amp;D. Fica em <a href="https://runa.mindspyre.com">runa.mindspyre.com</a> e funciona direto no navegador, no computador, tablet ou celular, sem instalar nada.</p>
+<p>O mestre cria a mesa, monta o mapa e convida os jogadores por um código de 6 letras. Todos veem o mesmo mapa ao vivo, cada um no seu aparelho.</p>
+<p>O que vem no Runa:</p>
+<ul>
+<li><strong>Mapas pintados e animados</strong>, cenários gerados na hora e mapas próprios enviados pelo mestre.</li>
+<li><strong>Mapa vivo</strong>: água, lava, fogo, névoa e magia animados por cima de qualquer mapa.</li>
+<li><strong>Névoa de guerra</strong> que se revela conforme os personagens exploram.</li>
+<li><strong>Fichas de personagem</strong> completas, com retrato, atributos, perícias e magias.</li>
+<li><strong>Bestiário</strong> com as criaturas do SRD, e criaturas personalizadas.</li>
+<li><strong>Combate</strong> com iniciativa, ataques animados entre os tokens e efeitos de magia.</li>
+<li><strong>Grimório em português</strong> com as 319 magias do SRD, ligado às fichas e ao mapa.</li>
+<li><strong>Dados 3D</strong>, sons das criaturas e notas do mestre.</li>
+</ul>
+<h2 id="primeiros-passos">Primeiros passos</h2>
+<p>Para começar, abra o site, toque em <strong>Começar a aventura</strong> na abertura e digite o seu nome. Depois escolha uma das três formas de jogar:</p>
+<table>
+<thead>
+<tr>
+<th>Forma</th>
+<th>Quem usa</th>
+<th>Como fazer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Criar mesa</td>
+<td>O mestre</td>
+<td>Digite o nome da aventura e toque em <strong>Criar</strong>. A mesa recebe um código de 6 letras.</td>
+</tr>
+<tr>
+<td>Entrar com código</td>
+<td>Os jogadores</td>
+<td>Digite o código que o mestre passou e toque em <strong>Entrar</strong>. Quem recebe o link já chega com o código preenchido.</td>
+</tr>
+<tr>
+<td>Jogar sozinho</td>
+<td>Qualquer um</td>
+<td>Toque em <strong>Jogar sozinho neste aparelho</strong> para testar, preparar mapas ou jogar solo.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Convidar jogadores.</strong> O código da mesa aparece no topo da tela. Toque nele (ou em <strong>Copiar convite</strong>, na aba Mesa) para copiar uma mensagem com o link, pronta para mandar no WhatsApp.</p>
+<p><strong>O mestre precisa estar com a mesa aberta</strong> para os jogadores entrarem. Enquanto isso, eles podem criar suas fichas.</p>
+<p><strong>Som.</strong> O botão com o alto-falante, no topo, liga e desliga os sons do jogo.</p>
+<p><strong>Ajuda.</strong> O botão <strong>?</strong>, no topo, abre este manual.</p>
+<p><strong>Voltar à abertura.</strong> Toque em <strong>Sair</strong> e, na tela de entrada, em <strong>Ver a abertura de novo</strong>.</p>
+<h2 id="a-tela-da-mesa">A tela da mesa</h2>
+<p>A tela tem o mapa no centro, ferramentas à esquerda e o painel de abas à direita (no celular, as abas ficam numa barra embaixo).</p>
+<table>
+<thead>
+<tr>
+<th>Parte</th>
+<th>Onde fica</th>
+<th>Para que serve</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Barra do topo</td>
+<td>Em cima</td>
+<td>Nome da mesa, código de convite, situação da conexão ("Ao vivo"), seu papel, som, ajuda e Sair</td>
+</tr>
+<tr>
+<td>Ferramentas</td>
+<td>Coluna da esquerda</td>
+<td>Mover, Régua, Área de magia e, só para o mestre, Névoa de guerra, Animar o mapa e Adicionar criatura (o fantasminha); por último, Enquadrar mapa</td>
+</tr>
+<tr>
+<td>Mapa</td>
+<td>Centro</td>
+<td>Onde ficam os tokens, os efeitos e a névoa</td>
+</tr>
+<tr>
+<td>Barra de tokens</td>
+<td>Embaixo, no centro</td>
+<td>Todos os tokens do mapa: toque num para selecioná-lo e centralizar o mapa nele; o <strong>+</strong> adiciona uma criatura</td>
+</tr>
+<tr>
+<td>Quadro do token</td>
+<td>Flutuante sobre o mapa</td>
+<td>Aparece ao tocar num token: PV, condições, ataques, magias e efeitos</td>
+</tr>
+<tr>
+<td>Painel lateral</td>
+<td>Direita</td>
+<td>Abas Mesa, Fichas, Iniciativa, Dados, Notas e Magias</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Mover o mapa.</strong> Arraste num espaço vazio para andar pelo mapa. Use a rodinha do mouse, a pinça com dois dedos ou os botões <strong>−</strong> e <strong>+</strong> para dar zoom. <strong>Enquadrar mapa</strong> mostra o mapa inteiro.</p>
+<p><strong>Quadro flutuante.</strong> Arraste o quadro do token pela alça no topo ou pelo nome para tirá-lo da frente. Ele lembra a posição. Dois toques na alça o devolvem ao canto.</p>
+<h2 id="mapas">Mapas</h2>
+<p>O mestre escolhe o mapa na aba <strong>Mesa</strong> ou na tela que aparece quando a mesa ainda não tem mapa. Trocar o mapa reinicia a névoa e as áreas, mas mantém fichas e criaturas.</p>
+<p><strong>Mapas pintados e animados.</strong> Prontos para jogar, com animações já marcadas. Os jogadores carregam na hora, porque o mapa faz parte do jogo.</p>
+<table>
+<thead>
+<tr>
+<th>Mapa</th>
+<th>O que tem</th>
+<th>Animações</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Enseada do Naufrágio</td>
+<td>Mar revolto, ninho de ossos rúnicos e dois navios destroçados</td>
+<td>Mar, fogueira, lanterna e runas</td>
+</tr>
+<tr>
+<td>Ilha do Crânio Dracônico</td>
+<td>Vila sobre palafitas no crânio de um dragão, rio e portal</td>
+<td>Rio, cachoeira, olho do crânio, fogueira e portal</td>
+</tr>
+<tr>
+<td>Salão do Astrolábio</td>
+<td>Grande salão com o globo dourado, escadarias e taverna</td>
+<td>Vídeo com o globo girando, tochas, velas e anel mágico</td>
+</tr>
+<tr>
+<td>Masmorra das Mil Câmaras</td>
+<td>Labirinto com lava, cachoeiras, cristais, portais e o salão do dragão</td>
+<td>Lava, água, cristais, portais e velas</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Cenários gerados.</strong> O Runa desenha um mapa novo a cada vez, em três tamanhos (Pequeno, Médio e Grande). Toque em <strong>Gerar outro mapa</strong> até gostar.</p>
+<table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Como é</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cripta</td>
+<td>Pedra antiga, tochas e sarcófagos</td>
+</tr>
+<tr>
+<td>Templo</td>
+<td>Mármore, tapetes, altar e colunas</td>
+</tr>
+<tr>
+<td>Caverna</td>
+<td>Galerias naturais, cristais e lagos</td>
+</tr>
+<tr>
+<td>Floresta</td>
+<td>Trilha, rio, árvores e acampamento</td>
+</tr>
+<tr>
+<td>Pântano</td>
+<td>Água tóxica, passarelas e o covil num crânio colossal</td>
+</tr>
+</tbody>
+</table>
+<p>Nos cenários gerados, as salas têm números que só o mestre vê, e as <strong>portas</strong> abrem e fecham com um toque. Uma porta fechada bloqueia os jogadores.</p>
+<p><strong>Mapa próprio.</strong> <strong>Enviar imagem</strong> carrega um mapa do seu aparelho (JPG ou PNG). Depois ajuste <strong>Tamanho da célula na imagem</strong> até a grade do Runa coincidir com os quadrados do desenho. <strong>Grade em branco</strong> abre um quadriculado vazio.</p>
+<p><strong>Clima e luz.</strong> Na aba Mesa, ligue <strong>Noite</strong>, <strong>Chuva</strong> ou <strong>Neblina</strong> para mudar o clima de qualquer mapa.</p>
+<h2 id="mapa-vivo-animar-o-mapa">Mapa vivo: animar o mapa</h2>
+<p>O mestre pode pintar animações sobre qualquer mapa com a ferramenta <strong>Animar o mapa</strong> (o ícone de ondas, na coluna da esquerda). Todos os jogadores veem as animações.</p>
+<ol>
+<li>Toque no ícone de ondas.</li>
+<li>Escolha o tipo de animação na barra que aparece em cima.</li>
+<li>Escolha o pincel: fino, médio, grosso ou enorme.</li>
+<li>Pinte por cima do rio, da lava ou da fogueira desenhados no mapa.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Tipo</th>
+<th>Efeito</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Água</td>
+<td>A própria pintura ondula e passam reflexos de luz</td>
+</tr>
+<tr>
+<td>Lava</td>
+<td>Lava corre devagar, pulsa e solta brasas</td>
+</tr>
+<tr>
+<td>Fogo</td>
+<td>Tremula e solta brasas</td>
+</tr>
+<tr>
+<td>Névoa</td>
+<td>Fumaça se arrastando pela área</td>
+</tr>
+<tr>
+<td>Magia</td>
+<td>Brilho pulsante com faíscas</td>
+</tr>
+<tr>
+<td>Borracha</td>
+<td>Apaga o que foi pintado</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Limpar animações</strong> apaga tudo o que o mestre pintou no mapa. Os mapas pintados já vêm com animações próprias, e essas a borracha e o botão Limpar não apagam: só se pode acrescentar mais por cima.</p>
+<h2 id="nevoa-de-guerra">Névoa de guerra</h2>
+<p>A névoa esconde dos jogadores as partes do mapa que eles ainda não exploraram. O mestre vê tudo, com uma névoa leve por cima das áreas escondidas.</p>
+<p>A névoa fica na ferramenta <strong>Névoa de guerra</strong> (a nuvem, na coluna da esquerda). A barra de opções tem:</p>
+<ul>
+<li><strong>Névoa ligada</strong>: liga ou desliga a névoa no mapa.</li>
+<li><strong>Revelar</strong> ou <strong>Esconder</strong>: o que o pincel faz ao passar no mapa.</li>
+<li><strong>Pincel 1, 3 ou 5</strong>: o tamanho do pincel, em quadrados.</li>
+<li><strong>Sala inteira</strong>: nos cenários gerados, revela ou esconde uma sala com um toque.</li>
+<li><strong>Revelar ao entrar na sala</strong>: a sala se revela sozinha quando um personagem entra nela.</li>
+<li><strong>Revelar tudo</strong> e <strong>Cobrir tudo</strong>.</li>
+</ul>
+<p>Os jogadores só veem os tokens que estão em áreas reveladas. Nos cenários gerados, a névoa já começa ligada.</p>
+<h2 id="personagens-e-fichas">Personagens e fichas</h2>
+<p>Cada jogador cria a própria ficha na aba <strong>Fichas</strong>, com <strong>Nova ficha</strong>. A ficha já coloca o token do personagem no mapa, e só o dono e o mestre podem movê-lo ou editá-lo.</p>
+<p>O que a ficha guarda:</p>
+<ul>
+<li><strong>Nome, classe, raça e nível.</strong> As 12 classes e 9 raças do SRD. O bônus de proficiência sai do nível.</li>
+<li><strong>PV atual, PV máximo e CA</strong>, com botões rápidos de dano e cura.</li>
+<li><strong>Os seis atributos.</strong> Toque no modificador para rolar um teste.</li>
+<li><strong>Salvaguardas e perícias.</strong> Marque as que o personagem domina; toque no bônus para rolar.</li>
+<li><strong>Condições</strong>: agarrado, amedrontado, caído, envenenado e as demais da 5ª edição. Elas aparecem no token.</li>
+<li><strong>Magias</strong>, com CD e ataque mágico calculados pela classe (veja Grimório).</li>
+<li><strong>Equipamento e anotações</strong>, em texto livre.</li>
+<li><strong>Rolar iniciativa</strong>, que entra direto na ordem de combate.</li>
+</ul>
+<p><strong>Retrato.</strong> <strong>Trocar imagem</strong> usa uma foto ou desenho do seu aparelho como retrato e token. <strong>Emblema</strong> volta ao medalhão da classe. A cor escolhida ao lado vira o filete do token no mapa.</p>
+<p>No mapa, os personagens aparecem com aro de prata, e as criaturas com aro de bronze. O anel colorido em volta mostra os PV: verde, amarelo e vermelho. Um token com 0 PV fica cinza, marcado com um X.</p>
+<h2 id="criaturas">Criaturas</h2>
+<p>O mestre coloca criaturas pelo fantasminha (na coluna da esquerda) ou pelo <strong>+</strong> da barra de tokens. O fantasminha fica marcado, e tocar no mapa depois só seleciona e move tokens.</p>
+<p>A janela de criatura tem duas abas:</p>
+<ul>
+<li><strong>Bestiário do SRD</strong>: busque pelo nome em português (goblin, esqueleto, lobo, dragão…). A criatura já vem com PV, CA, tipo, nível de desafio e ataques.</li>
+<li><strong>Criatura personalizada</strong>: nome, tipo, PV, CA, iniciativa, tamanho e imagem própria.</li>
+</ul>
+<p>Defina a <strong>quantidade</strong> para colocar várias de uma vez (Goblin 1, Goblin 2…) e marque <strong>Oculta dos jogadores</strong> para preparar uma emboscada. Criaturas ocultas aparecem para o mestre com borda tracejada.</p>
+<p>Ao tocar numa criatura, o quadro flutuante mostra PV, CA, condições e os ataques do bestiário, além de <strong>Editar</strong> e <strong>Remover</strong>. Cada tipo de criatura tem seu som ao entrar no mapa, atacar, ser ferida e cair.</p>
+<h2 id="combate">Combate</h2>
+<p><strong>Iniciativa.</strong> Na aba <strong>Iniciativa</strong>, o mestre usa <strong>Rolar para todos</strong> ou <strong>Adicionar</strong> para montar a ordem. <strong>Próximo</strong> e <strong>← Anterior</strong> passam a vez, e o token da vez brilha em dourado no mapa. <strong>Encerrar combate</strong> limpa a lista. Os jogadores também podem rolar pela ficha.</p>
+<p><strong>Atacar.</strong> Toque no token do atacante e escolha um ataque do bestiário ou um efeito. Uma linha tracejada sai do atacante: toque no alvo. O efeito voa até o alvo, o alvo treme, e o Runa rola o ataque e o dano. <strong>Esc</strong> cancela.</p>
+<table>
+<thead>
+<tr>
+<th>Efeito</th>
+<th>Usado para</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Corte, Estocada, Impacto</td>
+<td>Espadas, lanças, maças, garras e pancadas</td>
+</tr>
+<tr>
+<td>Flecha</td>
+<td>Arcos, bestas, dardos e armas arremessadas</td>
+</tr>
+<tr>
+<td>Raio, Fogo, Gelo, Ácido, Sombra, Luz</td>
+<td>Magias e baforadas, conforme o tipo de dano</td>
+</tr>
+<tr>
+<td>Cura</td>
+<td>Magias e poções de cura</td>
+</tr>
+</tbody>
+</table>
+<p>Os ataques do bestiário escolhem o efeito pelo tipo de dano: um arco curto vira flecha, uma cimitarra vira corte, uma baforada de fogo vira fogo.</p>
+<p><strong>Dano e cura.</strong> Use −5, −1, +1 e +5 no quadro do token ou na ficha. O número de dano ou cura sobe sobre o token, e o anel de PV muda de cor.</p>
+<p><strong>Régua.</strong> Arraste para medir a distância em pés; todos veem a medida.</p>
+<p><strong>Área de magia.</strong> Escolha esfera, cone, linha ou cubo, o tamanho em pés e a cor, e arraste no mapa. <strong>Limpar áreas</strong> apaga todas (o jogador apaga só as suas).</p>
+<p><strong>Marcar um ponto.</strong> Dois toques rápidos em qualquer lugar do mapa mostram um sinal para todos.</p>
+<h2 id="grimorio-e-magias">Grimório e magias</h2>
+<p>A aba <strong>Grimório</strong> traz as 319 magias do SRD 5.1 traduzidas para o português, com tempo de conjuração, alcance, componentes, duração e descrição completa.</p>
+<p><strong>Encontrar uma magia.</strong> Busque pelo nome em português ou em inglês (bola de fogo ou fireball). Filtre por <strong>Círculos</strong> (truques ao 9º), <strong>Classes</strong> e <strong>Escolas</strong>. Com uma ficha aberta, <strong>Só as magias de X</strong> mostra apenas as que a classe do personagem pode aprender.</p>
+<p><strong>Ler e rolar.</strong> Os dados no texto da magia (8d6, 1d8 + modificador) são clicáveis e rolam na hora.</p>
+<p><strong>Pôr na ficha.</strong> <strong>☆ Pôr na ficha</strong> guarda a magia na seção Magias do personagem. A ficha mostra a <strong>CD de magia</strong> (8 + proficiência + atributo) e o <strong>ataque mágico</strong> (proficiência + atributo), com o atributo da classe:</p>
+<table>
+<thead>
+<tr>
+<th>Atributo</th>
+<th>Classes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Inteligência</td>
+<td>Mago</td>
+</tr>
+<tr>
+<td>Sabedoria</td>
+<td>Clérigo, Druida, Patrulheiro</td>
+</tr>
+<tr>
+<td>Carisma</td>
+<td>Bardo, Bruxo, Feiticeiro, Paladino</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Lançar.</strong> Toque em <strong>Lançar</strong> na ficha ou no quadro do token e escolha o círculo, quando a magia pode ser lançada em círculo maior. O Runa faz o resto conforme o tipo:</p>
+<ul>
+<li><strong>Magias de área</strong> (bola de fogo, cone de frio): abre a ferramenta de área já no tamanho certo; ao posicionar, rola o dano.</li>
+<li><strong>Ataque mágico</strong> (raio de fogo): mire no alvo como num ataque; o Runa rola o acerto e o dano.</li>
+<li><strong>Salvaguarda</strong> (palavra de comando): mostra a CD e o atributo que o alvo deve testar, e metade do dano quando couber.</li>
+<li><strong>Cura</strong> (curar ferimentos): escolha o alvo; os PV sobem sozinhos.</li>
+<li><strong>Pessoais</strong> (armadura arcana): o efeito aparece no próprio conjurador.</li>
+</ul>
+<p>Cada magia tem seu efeito visual no mapa, pelo tipo de dano: fogo, gelo, raio, ácido, sombra, luz ou arcano.</p>
+<h2 id="dados">Dados</h2>
+<p>A aba <strong>Dados</strong> rola dados 3D que todos veem cair na mesa.</p>
+<ul>
+<li><strong>Toque num dado</strong> (d4, d6, d8, d10, d12, d20, d100) para rolar um, ou monte uma combinação antes de rolar.</li>
+<li><strong>Fórmulas</strong>: digite 2d6+3, 1d20+5 ou 4d6 e pressione Enter.</li>
+<li><strong>Vantagem e Desvantagem</strong>: rolam dois d20 e ficam com o maior ou o menor.</li>
+<li><strong>Secreta</strong>: só para o mestre. O resultado aparece apenas para ele, sem aviso aos jogadores.</li>
+<li><strong>Histórico</strong>: as últimas rolagens de todos, com nome, fórmula e total. 20 natural e 1 natural aparecem destacados.</li>
+</ul>
+<p>Testes, ataques e magias rolados pela ficha ou pelo mapa entram no mesmo histórico.</p>
+<h2 id="notas-salvar-e-jogar-online">Notas, salvar e jogar online</h2>
+<p><strong>Notas.</strong> Na aba <strong>Notas</strong>, o mestre escreve o que todos devem ver: resumo da sessão, pistas, nomes de NPCs. As <strong>notas do mestre</strong> ficam só com ele.</p>
+<p><strong>Salvar.</strong> A mesa se salva sozinha neste aparelho: mapa, fichas, criaturas, névoa e notas. Para guardar uma cópia ou levar a mesa para outro aparelho, use <strong>Exportar mesa</strong> (gera um arquivo) e depois <strong>Importar</strong> no outro aparelho.</p>
+<p><strong>Online ou local.</strong></p>
+<ul>
+<li><strong>Online</strong>: o mestre cria a mesa e compartilha o código ou o link. Os jogadores entram de qualquer lugar, e tudo aparece em tempo real. O indicador <strong>Ao vivo</strong> mostra que a conexão está ativa.</li>
+<li><strong>Local</strong>: todos jogam na mesma tela, como num tablet ou TV no meio da mesa. Não precisa de internet depois que a página carregou.</li>
+</ul>
+<h2 id="dicas-para-o-mestre">Dicas para o mestre</h2>
+<ul>
+<li><strong>Prepare antes.</strong> Monte o mapa, a névoa e as criaturas ocultas antes da sessão. Na hora, é só revelar.</li>
+<li><strong>Use os mapas prontos</strong> para cenas marcantes: a animação já vem pronta, e os jogadores carregam o mapa sem esperar.</li>
+<li><strong>Pinte o mapa vivo</strong> para mudar a cena no meio do jogo: a ponte que pega fogo, a sala que inunda, a névoa que sobe.</li>
+<li><strong>Rolagens secretas</strong> para percepção e furtividade dos inimigos mantêm o suspense.</li>
+<li><strong>Exporte a mesa</strong> ao fim de cada sessão, como cópia de segurança.</li>
+</ul>
+<h2 id="perguntas-frequentes">Perguntas frequentes</h2>
+<p><strong>Os jogadores precisam instalar algo?</strong> Não. Basta abrir runa.mindspyre.com no navegador do celular, tablet ou computador.</p>
+<p><strong>Funciona no celular?</strong> Sim. A tela se adapta, e dá para mover o mapa com um dedo e dar zoom com dois.</p>
+<p><strong>A borracha apagou meu fogo, mas não a lava do mapa.</strong> É de propósito: a borracha só apaga o que foi pintado na mesa. As animações dos mapas prontos fazem parte do mapa.</p>
+<p><strong>Um jogador não vê o que eu vejo.</strong> Confira se ele está em <strong>Ao vivo</strong> e se a criatura não está marcada como <strong>Oculta dos jogadores</strong> ou coberta pela névoa.</p>
+<p><strong>Perdi minha mesa.</strong> O salvamento automático fica no aparelho e no navegador usados. Se limpou os dados do navegador, só a cópia exportada recupera a mesa.</p>
+<h2 id="creditos">Créditos</h2>
+<p>O Runa é uma criação da <strong>Mindspyre</strong>. Regras, magias e criaturas vêm do System Reference Document 5.1 (SRD 5.1), da Wizards of the Coast LLC, sob a licença Creative Commons Attribution 4.0 International (CC BY 4.0). Tradução para o português feita para o Runa.</p></main></div>
+</body></html>
