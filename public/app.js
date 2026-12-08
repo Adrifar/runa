@@ -273,7 +273,12 @@ function tokenVisivel(t) {
   if (ehMestre()) return true; if (t.oculto) return false; if (t.dono === eu.id) return true;
   return revelado(t.x, t.y);
 }
-let pincelVivo = null;
+let pincelVivo = null, verComoJogador = false;
+function alternarVisaoJogador(v) {
+  verComoJogador = v === undefined ? !verComoJogador : v; let el = $('#verJog');
+  if (!el) { $('#palco').insertAdjacentHTML('beforeend', '<button id="verJog" class="oculto" title="Voltar à visão do mestre">Vendo como jogador · <b>voltar</b></button>'); el = $('#verJog'); el.onclick = () => alternarVisaoJogador(false); }
+  el.classList.toggle('oculto', !verComoJogador); if ($('#oVerJog')) $('#oVerJog').classList.toggle('t', verComoJogador); pedirDesenho();
+}
 let tokSel = null, arrasto = null, regua = null, pincel = null, areaTmp = null;
 let ultimoQuadro = 0; const efeitosLigados = () => { try { return !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return true; } };
 function desenhar(tq) {
@@ -282,7 +287,8 @@ function desenhar(tq) {
   const vivo = MESA && S && S.mapa.tipo !== 'vazio' && efeitosLigados();
   if (vivo && tq - ultimoQuadro > 30) precisaDesenhar = true;
   if (!precisaDesenhar || !ctx || !S) return; precisaDesenhar = false; ultimoQuadro = tq || 0; const T_ = performance.now();
-  const visivel = ehMestre() ? () => true : (x, y) => revelado(x, y);
+  const vm = ehMestre() && !verComoJogador; // visão do mestre (o botão "Ver como jogador" desliga)
+  const visivel = vm ? () => true : (x, y) => revelado(x, y);
   S.portas = S.portas || {}; S.clima = S.clima || {};
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   ctx.save(); ctx.translate(-cam.x * cam.z, -cam.y * cam.z); ctx.scale(cam.z, cam.z);
@@ -304,20 +310,20 @@ function desenhar(tq) {
     ctx.beginPath(); for (let x = 0; x <= m.cols; x++) { ctx.moveTo(x * CS, 0); ctx.lineTo(x * CS, mh); } for (let y = 0; y <= m.rows; y++) { ctx.moveTo(0, y * CS); ctx.lineTo(mw, y * CS); } ctx.stroke();
     if (m.tipo === 'imagem' && imgMapa && imgMapa._pronto) { const pc = pronto(imgMapa._pronto); if (pc && pc.recorte) { const e = CS / (m.imgEscala || 70); ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(pc.recorte, 0, 0, largMapa(imgMapa) * e, altMapa(imgMapa) * e); ctx.restore(); } }
     // números das salas para o mestre
-    if (ehMestre() && MAS) { ctx.font = '700 18px Urbanist, Arial'; ctx.fillStyle = 'rgba(23,233,213,.55)'; MAS.salas.forEach((s, i) => ctx.fillText(String(i + 1), s.x * CS + 8, s.y * CS + 22)); }
+    if (vm && MAS) { ctx.font = '700 18px Urbanist, Arial'; ctx.fillStyle = 'rgba(23,233,213,.55)'; MAS.salas.forEach((s, i) => ctx.fillText(String(i + 1), s.x * CS + 8, s.y * CS + 22)); }
   }
   // áreas
   S.areas.forEach((a) => { ctx.save(); ctx.globalAlpha = vivo ? 0.75 + 0.25 * Math.sin(T_ / 350 + a.x) : 1; desenharArea(a, false); ctx.restore(); }); if (areaTmp) desenharArea(areaTmp, true);
   // tokens (abaixo da névoa para o mestre ver; para jogadores, ocultos)
   const vez = S.ini.ativa && S.ini.lista[S.ini.vez] ? S.ini.lista[S.ini.vez].tokId : null;
-  S.tokens.forEach((t) => { if (tokenVisivel(t)) desenharToken(t, t.id === vez); });
+  S.tokens.forEach((t) => { if (vm ? true : ehMestre() ? !t.oculto && revelado(t.x, t.y) : tokenVisivel(t)) desenharToken(t, t.id === vez); });
   if (vivo && m.tipo === 'masmorra') Efeitos.particulas(ctx, MAS, T_, visivel, S.clima);
   if (m.tipo !== 'vazio') Efeitos.clima(ctx, MAS, T_, vivo ? S.clima : { noite: S.clima.noite }, mw, mh);
   // névoa
   if (S.nevoa.ativa && m.tipo !== 'vazio') {
-    ctx.fillStyle = ehMestre() ? 'rgba(2,8,10,.62)' : '#020809'; ctx.beginPath();
+    ctx.fillStyle = vm ? 'rgba(2,8,10,.62)' : '#020809'; ctx.beginPath();
     for (let y = 0; y < m.rows; y++) for (let x = 0; x < m.cols; x++) if (!S.nevoa.rev[x + ',' + y]) ctx.rect(x * CS, y * CS, CS, CS);
-    ctx.fill(); if (vivo) Efeitos.nevoaFumaca(ctx, T_, ehMestre() ? 0.15 : 0.45);
+    ctx.fill(); if (vivo) Efeitos.nevoaFumaca(ctx, T_, vm ? 0.15 : 0.45);
     
     if (!ehMestre()) S.tokens.forEach((t) => { if (t.dono === eu.id && !revelado(t.x, t.y)) desenharToken(t, t.id === vez); });
   }
@@ -546,7 +552,7 @@ function montarFerramentas() {
 }
 // no celular, painéis que somem sozinhos depois de escolher a ação, para liberar o mapa
 const ehCelular = () => window.innerWidth <= 900;
-let opcRecolhida = false, tokInfoRecolhido = false;
+let opcRecolhida = false, tokInfoRecolhido = false, tiExpandido = false;
 function recolherTokInfo() { if (!ehCelular()) return; tokInfoRecolhido = true; const b = $('#tokInfo'); if (b) b.classList.add('oculto'); }
 function montarOpcoes() {
   const o = $('#opcFerr'); let h = ''; o.classList.toggle('recolhida', opcRecolhida && ehCelular());
@@ -554,7 +560,7 @@ function montarOpcoes() {
     h = `<label style="margin:0"><input type="checkbox" id="oNevAt" ${S.nevoa.ativa ? 'checked' : ''} style="width:auto"> Névoa ligada</label>
       <select id="oNevModo"><option value="1" ${opc.nevoaOn ? 'selected' : ''}>Revelar</option><option value="0" ${!opc.nevoaOn ? 'selected' : ''}>Esconder</option></select>
       <select id="oNevTam"><option value="1">Pincel 1</option><option value="3">Pincel 3</option><option value="5">Pincel 5</option>${MAS ? '<option value="sala">Sala inteira</option>' : ''}</select>
-      <label style="margin:0"><input type="checkbox" id="oNevAuto" ${S.nevoa.auto !== false ? 'checked' : ''} style="width:auto"> Revelar ao entrar na sala</label><button class="btn peq" id="oRevTudo">Revelar tudo</button><button class="btn peq" id="oCobTudo">Cobrir tudo</button>`;
+      <label style="margin:0"><input type="checkbox" id="oNevAuto" ${S.nevoa.auto !== false ? 'checked' : ''} style="width:auto"> Revelar ao entrar na sala</label><button class="btn peq" id="oRevTudo">Revelar tudo</button><button class="btn peq" id="oCobTudo">Cobrir tudo</button><button class="btn peq ${verComoJogador ? 't' : ''}" id="oVerJog">Ver como jogador</button>`;
   } else if (ferramenta === 'area') {
     h = `<select id="oAreaT"><option value="circulo">Esfera (raio)</option><option value="cone">Cone</option><option value="linha">Linha</option><option value="cubo">Cubo</option></select>
       <input type="number" id="oAreaP" min="5" step="5" value="${opc.areaPes}"> <span class="mut">pés</span>
@@ -574,6 +580,7 @@ function montarOpcoes() {
     $('#oNevAuto').onchange = (e) => fazer({ k: 'nevoaAuto', v: e.target.checked });
     $('#oRevTudo').onclick = () => fazer({ k: 'nevoaTudo', on: true });
     $('#oCobTudo').onclick = () => fazer({ k: 'nevoaTudo', on: false });
+    $('#oVerJog').onclick = () => { alternarVisaoJogador(); toast(verComoJogador ? 'Vendo o mapa como os jogadores veem.' : 'De volta à visão do mestre.'); };
   }
   if (ferramenta === 'vivo' && ehMestre()) {
     $$('[data-vk]', o).forEach((b) => (b.onclick = () => { opc.vivoK = b.dataset.vk; $$('[data-vk]', o).forEach((x) => x.classList.toggle('on', x === b)); }));
@@ -616,6 +623,14 @@ function posicionarTokInfo(box) {
   box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto';
 }
 function arrastavel(box) {
+  if (ehCelular()) {
+    const alca = $('.ti-alca', box); if (!alca) return; let y0 = null;
+    alca.onpointerdown = (e) => { y0 = e.clientY; alca.setPointerCapture(e.pointerId); };
+    alca.onpointerup = (e) => { if (y0 == null) return; const dy = e.clientY - y0; y0 = null;
+      if (dy < -25) tiExpandido = true; else if (dy > 25) { if (!tiExpandido) return selecionarToken(null); tiExpandido = false; } else tiExpandido = !tiExpandido;
+      mostrarTokInfo(); };
+    return;
+  }
   const alvo = $$('.ti-alca, .ti-cab', box);
   alvo.forEach((el) => (el.onpointerdown = (e) => {
     if (e.target.closest('button')) return; e.preventDefault(); const P = $('#palco').getBoundingClientRect(); const r = box.getBoundingClientRect(); const ox = e.clientX - r.left, oy = e.clientY - r.top;
@@ -625,7 +640,7 @@ function arrastavel(box) {
   }));
   const alca = $('.ti-alca', box); if (alca) alca.ondblclick = () => { tiPos = null; ls.set('runa_tipos', null); posicionarTokInfo(box); };
 }
-function selecionarToken(id) { tokInfoRecolhido = false; tokSel = id; mostrarTokInfo(); marcarBarraTok(); pedirDesenho(); }
+function selecionarToken(id) { tokInfoRecolhido = false; if (id !== tokSel) tiExpandido = false; tokSel = id; mostrarTokInfo(); marcarBarraTok(); pedirDesenho(); }
 function montarBarraTok() {
   const el = $('#barraTok'); if (!el || !S) return; const lista = S.mapa.tipo === 'vazio' ? [] : S.tokens.filter((t) => ehMestre() || t.dono === eu.id || (tokenVisivel(t) && (t.pj || revelado(Math.floor(t.x), Math.floor(t.y)))));
   const chave = lista.map((t) => t.id + (t.img || '') + (t.pv > 0) + t.nome).join('|') + ehMestre(); if (el.dataset.k === chave) return marcarBarraTok(); el.dataset.k = chave;
@@ -647,15 +662,17 @@ function mostrarTokInfo() {
   if (t.ca && (ehMestre() || t.pj)) h += `<div class="mut">CA ${t.ca}${t.oculto ? ' · oculta dos jogadores' : ''}</div>`;
   if (t.conds && t.conds.length) h += `<div class="chips">${t.conds.map((c) => `<span class="chip c">${esc(c)}</span>`).join('')}</div>`;
   const podeEditarPV = ehMestre() || t.dono === eu.id;
-  if (podeEditarPV && t.pvMax) h += `<div class="linha2"><button class="btn peq x" data-pv="-5">−5</button><button class="btn peq x" data-pv="-1">−1</button><button class="btn peq" data-pv="1">+1</button><button class="btn peq" data-pv="5">+5</button></div>`;
-  if (ehMestre() && b && b.at.length) h += `<div class="ataques">${b.at.map((a, i) => `<button class="atq" data-at="${i}"><b>${esc(a[0])}</b><span>${sinal(a[1])} · ${esc(a[2])}</span></button>`).join('')}</div>`;
+  if (podeEditarPV && t.pvMax) h += `<div class="linha2 ti-rap"><button class="btn peq x" data-pv="-5">−5</button><button class="btn peq x" data-pv="-1">−1</button><button class="btn peq" data-pv="1">+1</button><button class="btn peq" data-pv="5">+5</button></div>`;
+  if (ehMestre() && b && b.at.length) h += `<div class="ataques ti-rap">${b.at.map((a, i) => `<button class="atq" data-at="${i}"><b>${esc(a[0])}</b><span>${sinal(a[1])} · ${esc(a[2])}</span></button>`).join('')}</div>`;
   const fT = fichaDoToken(t); const armas = fT && podeMover(t) ? (fT.sacola || []).filter((x) => x.c === 'arma' && x.dano) : [];
-  if (armas.length) h += `<div class="fxs-t">Armas</div><div class="ataques">${armas.map((it) => { const a = ataqueArma(fT, it); return `<button class="atq" data-arma="${it.id}"><b>${esc(it.n)}${(it.qtd || 1) > 1 ? ' ×' + it.qtd : ''}</b><span>${sinal(a.atq)} · ${esc(a.dano)} ${esc(it.td || '')}</span></button>`; }).join('')}</div>`;
+  if (armas.length) h += `<div class="fxs-t">Armas</div><div class="ataques ti-rap">${armas.map((it) => { const a = ataqueArma(fT, it); return `<button class="atq" data-arma="${it.id}"><b>${esc(it.n)}${(it.qtd || 1) > 1 ? ' ×' + it.qtd : ''}</b><span>${sinal(a.atq)} · ${esc(a.dano)} ${esc(it.td || '')}</span></button>`; }).join('')}</div>`;
   if (fT && podeMover(t) && (fT.magias || []).length) h += `<div class="fxs-t">Magias</div><div class="mg-fic-l ti">${(fT.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l).map((m) => `<button class="mgb" data-tmg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>`;
   if (podeMover(t)) h += `<div class="fxs-t">Atacar ou lançar efeito</div><div class="fxs">${FX_LISTA.map(([k, n]) => `<button class="fxb fx-${k}" data-fx="${k}" title="${n}">${svgFx(k)}<span>${n}</span></button>`).join('')}</div>`;
   if (t.fichaId) h += `<button class="btn peq" id="tiFicha">Abrir ficha</button>`;
   else if (ehMestre()) h += `<div class="linha2"><button class="btn peq" id="tiEd">Editar</button><button class="btn peq x" id="tiDel">Remover</button></div>`;
-  box.innerHTML = h; box.classList.remove('oculto'); posicionarTokInfo(box); arrastavel(box);
+  if (ehCelular()) h += `<button class="ti-mais" id="tiMais">${tiExpandido ? 'Menos ▾' : 'Mais ações ▴'}</button>`;
+  box.innerHTML = h; box.classList.toggle('compacto', ehCelular() && !tiExpandido); box.classList.remove('oculto'); posicionarTokInfo(box); arrastavel(box);
+  if ($('#tiMais')) $('#tiMais').onclick = () => { tiExpandido = !tiExpandido; mostrarTokInfo(); };
   $('#tiX').onclick = () => selecionarToken(null);
   $$('[data-pv]', box).forEach((bt) => (bt.onclick = () => ajustarPV(t, +bt.dataset.pv)));
   $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = b.at[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); const d = (a[2].match(/\d+d\d+(?:\s*[+-]\s*\d+)?/g) || []).map((x) => x.replace(/\s/g, '')).join('+'); resolverAtaque(`${t.nome} · ${a[0]}`, alvo, a[1], d); }); }));
@@ -954,12 +971,11 @@ function abaMesa(c) {
   const m = S.mapa;
   let h = `<div class="sec">`;
   if (ehMestre()) {
-    const caps = [['enseada', '1', 'Os Ossos que Falam', 'nível 1'], ['cranio', '2', 'O Olho que Acorda', 'níveis 2 a 3'], ['astrolabio', '3', 'A Hora das Estrelas', 'níveis 3 a 4'], ['masmorra', '4', 'As Mil Câmaras', 'níveis 4 a 5']];
     const thumb = (id) => (MAPAS_PRONTOS.find((p) => p.id === id) || {}).thumb || '';
-    h += `<div class="cab"><h3>Campanha</h3></div><div class="card camp"><div class="camp-cab"><img src="${thumb('cranio')}" alt=""><div><b>O Despertar do Dragão Rúnico</b><small>4 capítulos, um em cada mapa pintado · para 3 a 5 jogadores</small></div></div>
-      <a class="btn" href="/campanha.html" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ler a campanha (só para o mestre)</a>
-      <div class="camp-caps">${caps.map(([id, n, t, nv]) => `<button data-cap="${id}"><b>Capítulo ${n} · ${nv}</b>${t}</button>`).join('')}</div>
-      <p class="mut" style="margin:0">Cada capítulo abre o mapa dele. Os itens da campanha ficam no inventário, no filtro Campanha.</p></div>`;
+    h += `<div class="cab"><h3>${CAMPANHAS.length > 1 ? 'Campanhas' : 'Campanha'}</h3></div>` + CAMPANHAS.map((cp) => `<div class="card camp"><div class="camp-cab"><img src="${thumb(cp.capa)}" alt=""><div><b>${esc(cp.nome)}</b><small>${esc(cp.resumo)}</small></div></div>
+      <a class="btn" href="${cp.pagina}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ler a campanha (só para o mestre)</a>
+      <div class="camp-caps">${cp.caps.map((k) => `<button data-cap="${k.mapa}"><b>Capítulo ${k.n} · ${esc(k.nivel)}</b>${esc(k.titulo)}</button>`).join('')}</div>
+      <p class="mut" style="margin:0">Cada capítulo abre o mapa dele. Os itens da campanha ficam no inventário, no filtro Campanha.</p></div>`).join('');
     h += `<div class="cab"><h3>Mapa</h3></div>
     <div class="card sec">
       <div><label>Mapas pintados</label>${cartoesProntos(m.tipo === 'imagem' ? m.pronto : null)}</div>
