@@ -660,6 +660,7 @@ function mostrarTokInfo() {
   let h = `<div class="ti-alca" title="Arraste para mover"><i></i></div><div class="ti-cab"><img src="${esc(retratoDe(t))}" alt="" style="border-color:${esc(t.cor || corDe(t))}"><div><h4>${esc(t.nome)}</h4><small>${t.pj ? esc(t.classe || 'Personagem') : esc([b ? b.tn : '', t.tipo || 'criatura', b ? 'ND ' + b.nd : ''].filter(Boolean).join(' · '))}</small></div><button class="btn peq" id="tiX">✕</button></div>`;
   if (verPV) h += `<div class="pv"><div class="barra"><i style="width:${f * 100}%;background:${f > 0.5 ? 'var(--ok)' : f > 0.25 ? 'var(--ouro)' : 'var(--perigo)'}"></i></div><b>${t.pv}/${t.pvMax} PV</b></div>`;
   if (t.ca && (ehMestre() || t.pj)) h += `<div class="mut">CA ${t.ca}${t.oculto ? ' · oculta dos jogadores' : ''}</div>`;
+  if (ehMestre() && t.nota) h += `<p class="ti-nota">${esc(t.nota)}</p>`;
   if (t.conds && t.conds.length) h += `<div class="chips">${t.conds.map((c) => `<span class="chip c">${esc(c)}</span>`).join('')}</div>`;
   const podeEditarPV = ehMestre() || t.dono === eu.id;
   if (podeEditarPV && t.pvMax) h += `<div class="linha2 ti-rap"><button class="btn peq x" data-pv="-5">−5</button><button class="btn peq x" data-pv="-1">−1</button><button class="btn peq" data-pv="1">+1</button><button class="btn peq" data-pv="5">+5</button></div>`;
@@ -843,6 +844,40 @@ function escolherItem(fid, recarregar) {
     lista();
   });
 }
+/* ===================== campanhas: NPCs prontos e montagem de capítulo ===================== */
+function baseCriatura(id) { const b = BESTIARIO.find((x) => x.i === id); if (!b) return null; return { nome: b.n, tipo: b.t, ref: b.i, pvMax: b.pv, ca: b.ca, ini: b.ini, tam: b.tam, cor: PAL_TIPO[b.t] ? PAL_TIPO[b.t][0] : '#17E9D5', img: null }; }
+function baseNpc(cp, k) { const n = cp.npcs.find((x) => x.k === k); const b = n && baseCriatura(n.base); if (!b) return null; return { ...b, nome: n.n, nota: n.nota, npc: n.k, pvMax: n.pv || b.pvMax, tam: n.tam || b.tam }; }
+function colocarNoMapa(base, u, v, oculto) {
+  const m = S.mapa, tam = base.tam || 1; const x0 = clamp(Math.round(u * m.cols - tam / 2), 0, m.cols - tam), y0 = clamp(Math.round(v * m.rows - tam / 2), 0, m.rows - tam);
+  const [x, y] = celulaLivre(x0, y0); fazer({ k: 'tokSet', t: { ...base, id: uid(), pv: base.pvMax, x, y, dono: null, oculto } });
+}
+function montarCapitulo(cpId, num) {
+  const cp = CAMPANHAS.find((c) => c.id === cpId); const cap = cp && cp.caps.find((c) => c.n === +num); if (!cap) return;
+  const p = MAPAS_PRONTOS.find((x) => x.id === cap.mapa);
+  confirmar(`Montar o capítulo ${cap.n}, ${cap.titulo}? O mapa muda, as criaturas que estão na mesa saem e as do capítulo entram. Os inimigos ficam escondidos até você revelar. As fichas continuam.`, () => {
+    S.tokens.filter((t) => !t.fichaId).forEach((t) => fazer({ k: 'tokDel', id: t.id }));
+    fazer({ k: 'mapa', m: { tipo: 'imagem', pronto: cap.mapa, imgVer: (S.mapa.imgVer || 0) + 1, imgEscala: p.escala } });
+    toast('Montando o capítulo…'); let tent = 0;
+    const pronto_ = () => {
+      if (!(imgMapa && imgMapa._pronto === cap.mapa && largMapa(imgMapa) > 0)) { if (++tent < 150) return setTimeout(pronto_, 100); return toast('O mapa demorou para carregar. Tente de novo.'); }
+      prepararMapa(); const m = S.mapa;
+      fazer({ k: 'clima', c: { noite: false, chuva: false, neblina: false, ...(cap.clima || {}) } });
+      // personagens no ponto de partida
+      S.tokens.filter((t) => t.fichaId).forEach((t) => { const [x, y] = celulaLivre(clamp(Math.round(cap.inicio[0] * m.cols), 0, m.cols - 1), clamp(Math.round(cap.inicio[1] * m.rows), 0, m.rows - 1)); fazer({ k: 'tokMove', id: t.id, x, y }); });
+      // NPCs e criaturas
+      cap.por.forEach((e) => {
+        const base = e.npc ? baseNpc(cp, e.npc) : baseCriatura(e.base); if (!base) return;
+        const lista = Array.isArray(e.em[0]) ? e.em : [e.em];
+        lista.forEach(([u, v], i) => colocarNoMapa(lista.length > 1 ? { ...base, nome: `${base.nome} ${i + 1}` } : base, u, v, !e.visivel));
+      });
+      // névoa: cobre tudo e revela só o ponto de partida
+      fazer({ k: 'nevoaAtiva', v: !!cap.nevoa });
+      if (cap.nevoa) { fazer({ k: 'nevoaTudo', on: false }); if (cap.revelar) { const [u0, v0, u1, v1] = cap.revelar; const cells = []; for (let y = Math.floor(v0 * m.rows); y < Math.ceil(v1 * m.rows); y++) for (let x = Math.floor(u0 * m.cols); x < Math.ceil(u1 * m.cols); x++) cells.push(x + ',' + y); fazer({ k: 'nevoa', cells, on: true }); } }
+      centralizar(); toast(`Capítulo ${cap.n} montado: ${cap.titulo}.`);
+    };
+    setTimeout(pronto_, 150);
+  }, 'Montar capítulo');
+}
 const TIPOS = ['fera', 'humanoide', 'dragão', 'monstruosidade', 'corruptor', 'morto-vivo', 'elemental', 'gigante', 'enxame', 'constructo', 'planta', 'fada', 'celestial', 'aberração', 'gosma'];
 function colocarCriaturas(base, q, oculto) {
   const [cx, cy] = mundo(W / 2, H / 2).map((v) => Math.floor(v / CS));
@@ -853,7 +888,8 @@ function editarCriatura(t) {
   t = t || { id: uid(), nome: '', tipo: 'humanoide', pv: 10, pvMax: 10, ca: 12, ini: 0, tam: 1, oculto: false, img: null };
   let modo = novo ? 'b' : 'p', escolhido = null, imgNova = t.img || null;
   modal(`<div class="cab"><h3>${novo ? 'Adicionar criatura' : 'Editar criatura'}</h3><button class="btn peq" onclick="fecharModal()">✕</button></div>
-    ${novo ? '<div class="pilulas"><button data-md="b" class="on">Bestiário do SRD</button><button data-md="p">Criatura personalizada</button></div>' : ''}
+    ${novo ? `<div class="pilulas"><button data-md="b" class="on">Bestiário do SRD</button>${CAMPANHAS.some((c) => (c.npcs || []).length) ? '<button data-md="c">Campanha</button>' : ''}<button data-md="p">Criatura personalizada</button></div>` : ''}
+    ${novo ? `<div id="cC" class="oculto sec">${CAMPANHAS.filter((c) => (c.npcs || []).length).map((cp) => `<label>${esc(cp.nome)}</label><div class="bl npcs">${cp.npcs.map((n) => { const b = BESTIARIO.find((x) => x.i === n.base); return `<button class="it" data-npc="${cp.id}:${n.k}" style="text-align:left"><span class="tx"><b>${esc(n.n)} <em class="chip">cap. ${n.cap}</em></b><small>${esc(b ? b.n : '')} · ${esc(n.nota)}</small></span></button>`; }).join('')}</div>`).join('')}</div>` : ''}
     <div id="cB" class="${novo ? '' : 'oculto'} sec">
       <div class="linha2"><input id="bBusca" placeholder="Buscar: goblin, lobo, dragão…"><select id="bTipo" style="flex:none;width:150px"><option value="">Todos os tipos</option>${TIPOS.map((x) => `<option>${x}</option>`).join('')}</select></div>
       <div class="bl" id="bLista"></div><div id="bPrev"></div>
@@ -867,7 +903,8 @@ function editarCriatura(t) {
     <div class="grade2">${novo ? '<div><label>Quantidade</label><input id="cQtd" type="number" min="1" max="20" value="1"></div>' : '<div></div>'}<label class="ck-l"><input id="cOc" type="checkbox" ${t.oculto ? 'checked' : ''}> Oculta dos jogadores</label></div>
     <button class="btn p" id="cOk">${novo ? 'Colocar no mapa' : 'Salvar'}</button>`, (m) => {
     $('#cTam', m).value = String(t.tam || 1);
-    const trocaModo = (md) => { modo = md; $$('[data-md]', m).forEach((b) => b.classList.toggle('on', b.dataset.md === md)); $('#cB', m).classList.toggle('oculto', md !== 'b'); $('#cP', m).classList.toggle('oculto', md !== 'p'); };
+    const trocaModo = (md) => { modo = md; $$('[data-md]', m).forEach((b) => b.classList.toggle('on', b.dataset.md === md)); $('#cB', m).classList.toggle('oculto', md !== 'b'); $('#cP', m).classList.toggle('oculto', md !== 'p'); if ($('#cC', m)) $('#cC', m).classList.toggle('oculto', md !== 'c'); if ($('#cQtd', m)) $('#cQtd', m).closest('div').style.visibility = md === 'c' ? 'hidden' : ''; };
+    let npcSel = null; $$('[data-npc]', m).forEach((bt) => (bt.onclick = () => { npcSel = bt.dataset.npc; $$('[data-npc]', m).forEach((x) => x.classList.toggle('on', x === bt)); }));
     $$('[data-md]', m).forEach((b) => (b.onclick = () => trocaModo(b.dataset.md)));
     const prev = () => { const v = $('#cImgV', m); v.src = imgNova || urlRetrato($('#cTipo', m).value, 'tipo'); };
     $('#cTipo', m).onchange = prev;
@@ -890,6 +927,7 @@ function editarCriatura(t) {
     if (novo) { $('#bBusca', m).oninput = lista; $('#bTipo', m).onchange = lista; lista(); setTimeout(() => $('#bBusca', m).focus(), 50); }
     $('#cOk', m).onclick = () => {
       const q = novo ? clamp(+$('#cQtd', m).value || 1, 1, 20) : 1; const oc = $('#cOc', m).checked;
+      if (novo && modo === 'c') { if (!npcSel) return toast('Escolha um personagem da lista.'); const [cid, k] = npcSel.split(':'); const base = baseNpc(CAMPANHAS.find((c) => c.id === cid), k); if (base) colocarCriaturas(base, 1, oc); fecharModal(); return; }
       if (novo && modo === 'b') { if (!escolhido) return toast('Escolha uma criatura da lista.'); const b = escolhido; colocarCriaturas({ nome: b.n, tipo: b.t, ref: b.i, pvMax: b.pv, ca: b.ca, ini: b.ini, tam: b.tam, cor: PAL_TIPO[b.t] ? PAL_TIPO[b.t][0] : '#17E9D5', img: null }, q, oc); fecharModal(); return; }
       const tipo = $('#cTipo', m).value;
       const base = { nome: $('#cNome', m).value.trim() || 'Criatura', tipo, pvMax: +$('#cPV', m).value || 0, ca: +$('#cCA', m).value || 10, ini: +$('#cIni', m).value || 0, tam: +$('#cTam', m).value, cor: PAL_TIPO[tipo] ? PAL_TIPO[tipo][0] : '#17E9D5', img: imgNova };
@@ -974,8 +1012,8 @@ function abaMesa(c) {
     const thumb = (id) => (MAPAS_PRONTOS.find((p) => p.id === id) || {}).thumb || '';
     h += `<div class="cab"><h3>${CAMPANHAS.length > 1 ? 'Campanhas' : 'Campanha'}</h3></div>` + CAMPANHAS.map((cp) => `<div class="card camp"><div class="camp-cab"><img src="${thumb(cp.capa)}" alt=""><div><b>${esc(cp.nome)}</b><small>${esc(cp.resumo)}</small></div></div>
       <a class="btn" href="${cp.pagina}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ler a campanha (só para o mestre)</a>
-      <div class="camp-caps">${cp.caps.map((k) => `<button data-cap="${k.mapa}"><b>Capítulo ${k.n} · ${esc(k.nivel)}</b>${esc(k.titulo)}</button>`).join('')}</div>
-      <p class="mut" style="margin:0">Cada capítulo abre o mapa dele. Os itens da campanha ficam no inventário, no filtro Campanha.</p></div>`).join('');
+      <div class="camp-caps">${cp.caps.map((k) => `<div class="camp-cap"><b>Capítulo ${k.n} · ${esc(k.nivel)}</b><span>${esc(k.titulo)}</span><div><button class="btn peq t" data-montar="${cp.id}:${k.n}">Montar</button><button class="btn peq" data-cap="${k.mapa}">Só o mapa</button></div></div>`).join('')}</div>
+      <p class="mut" style="margin:0"><b>Montar</b> abre o mapa com os NPCs e os inimigos no lugar, escondidos pela névoa. <b>Só o mapa</b> abre o mapa limpo. Os NPCs também ficam no botão de criatura, na aba Campanha.</p></div>`).join('');
     h += `<div class="cab"><h3>Mapa</h3></div>
     <div class="card sec">
       <div><label>Mapas pintados</label>${cartoesProntos(m.tipo === 'imagem' ? m.pronto : null)}</div>
@@ -998,6 +1036,7 @@ function abaMesa(c) {
   if (ehMestre()) h += `<div class="cab"><h3>Mesa</h3></div><div class="card sec"><div><label>Nome da mesa</label><input id="mNome" value="${esc(S.nome)}"></div><div class="linha2"><button class="btn" id="mExp">Exportar mesa</button><button class="btn" id="mImp">Importar</button></div></div>`;
   h += `</div>`; c.innerHTML = h;
   $$('[data-pronto]', c).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto)));
+  $$('[data-montar]', c).forEach((b) => (b.onclick = () => { const [id, n] = b.dataset.montar.split(':'); montarCapitulo(id, n); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
   $$('[data-cap]', c).forEach((b) => (b.onclick = () => { usarPronto(b.dataset.cap); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
   $$('[data-tema]', c).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; $$('[data-tema]', c).forEach((x) => x.classList.toggle('on', x === b)); }));
   $$('[data-tam]', c).forEach((b) => (b.onclick = () => { tamSel = b.dataset.tam; $$('[data-tam]', c).forEach((x) => x.classList.toggle('on', x === b)); }));
