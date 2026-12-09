@@ -25,14 +25,14 @@ const CAMPANHAS = [
       { k: 'vhal', n: "Vhal'Karuth renascido", base: 'red-dragon-wyrmling', cap: 4, pv: 110, tam: 2, nota: 'Tire 20 PV para cada âncora renovada. Ações de covil na contagem 20: Maré de lava, Chamado do culto, Eco das runas.' },
     ],
     caps: [
-      { mapa: 'enseada', n: 1, titulo: 'Os Ossos que Falam', nivel: 'nível 1', nevoa: true, revelar: [0.04, 0.74, 0.62, 1], inicio: [0.3, 0.88], clima: { chuva: true },
+      { mapa: 'enseada', n: 1, titulo: 'Os Ossos que Falam', cena: { v: '/cenas/cap1-v.mp4', frase: 'E nelas, gravados fundo, desenhos que parecem letras de uma língua que ninguém aqui conhece.' },  nivel: 'nível 1', nevoa: true, revelar: [0.04, 0.74, 0.62, 1], inicio: [0.3, 0.88], clima: { chuva: true },
         por: [
           { npc: 'pipo', em: [0.4, 0.86], visivel: true },
           { base: 'giant-crab', em: [[0.17, 0.9], [0.5, 0.93], [0.56, 0.84]] },
           { base: 'sahuagin', em: [[0.24, 0.62], [0.38, 0.65]] },
           { base: 'zombie', em: [[0.8, 0.33], [0.87, 0.37], [0.77, 0.4]] },
         ] },
-      { mapa: 'cranio', n: 2, titulo: 'O Olho que Acorda', nivel: 'níveis 2 a 3', nevoa: true, revelar: [0.45, 0.6, 0.85, 0.86], inicio: [0.6, 0.72],
+      { mapa: 'cranio', n: 2, titulo: 'O Olho que Acorda', cena: { h: '/cenas/cap2-h.mp4', v: '/cenas/cap2-v.mp4', frase: 'Onde deveria haver um olho, uma pedra vermelha pulsa devagar, como se o crânio estivesse respirando.' },  nivel: 'níveis 2 a 3', nevoa: true, revelar: [0.45, 0.6, 0.85, 0.86], inicio: [0.6, 0.72],
         por: [
           { npc: 'iara', em: [0.3, 0.46], visivel: true }, { npc: 'tobias', em: [0.58, 0.8], visivel: true }, { npc: 'kesh', em: [0.72, 0.6], visivel: true },
           { npc: 'sereno', em: [0.43, 0.68], visivel: true }, { npc: 'dorvan', em: [0.52, 0.86], visivel: true },
@@ -41,14 +41,14 @@ const CAMPANHAS = [
           { base: 'skeleton', em: [[0.78, 0.74], [0.9, 0.72], [0.8, 0.85], [0.92, 0.83]] },
           { base: 'cultist', em: [[0.3, 0.93], [0.35, 0.96], [0.4, 0.93]] },
         ] },
-      { mapa: 'astrolabio', n: 3, titulo: 'A Hora das Estrelas', nivel: 'níveis 3 a 4', nevoa: false, inicio: [0.5, 0.92], clima: { noite: true },
+      { mapa: 'astrolabio', n: 3, titulo: 'A Hora das Estrelas', cena: { h: '/cenas/cap3-h.mp4', frase: 'No anel mais alto do globo, vocês reconhecem um desenho: as mesmas runas dos ossos.' },  nivel: 'níveis 3 a 4', nevoa: false, inicio: [0.5, 0.92], clima: { noite: true },
         por: [
           { npc: 'ondina', em: [0.5, 0.42], visivel: true }, { npc: 'morwen', em: [0.62, 0.62], visivel: true }, { npc: 'valente', em: [0.15, 0.76], visivel: true },
           { npc: 'gil', em: [0.3, 0.88], visivel: true }, { npc: 'clara', em: [0.85, 0.77], visivel: true },
           { base: 'guard', em: [[0.42, 0.78], [0.58, 0.78]], visivel: true },
           { base: 'cult-fanatic', em: [[0.2, 0.2], [0.8, 0.2]] },
         ] },
-      { mapa: 'masmorra', n: 4, titulo: 'As Mil Câmaras', nivel: 'níveis 4 a 5', nevoa: true, revelar: [0.01, 0.23, 0.2, 0.36], inicio: [0.1, 0.3],
+      { mapa: 'masmorra', n: 4, titulo: 'As Mil Câmaras', cena: { h: '/cenas/cap4-h.mp4', frase: 'Ao longe, alguma coisa bate, lenta e regular. Um coração.' },  nivel: 'níveis 4 a 5', nevoa: true, revelar: [0.01, 0.23, 0.2, 0.36], inicio: [0.1, 0.3],
         por: [
           { base: 'hell-hound', em: [0.12, 0.08] }, { base: 'magma-mephit', em: [[0.18, 0.06], [0.23, 0.1]] },
           { base: 'skeleton', em: [[0.42, 0.82], [0.55, 0.82], [0.44, 0.9], [0.56, 0.9]] }, { base: 'steam-mephit', em: [[0.5, 0.88], [0.47, 0.79]] },

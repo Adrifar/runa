@@ -467,3 +467,16 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 .nova-versao b{color:#fff}
 @media (max-width:900px){.nova-versao{padding:4px 9px;font-size:11.5px}}
 @media (max-width:900px){.nova-versao .nv-t{display:none}.nova-versao{flex:none}}
+
+/* cena de capítulo (vídeo para toda a mesa) */
+#cena{position:fixed;inset:0;z-index:90;background:#000;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .6s}
+#cena.on{opacity:1}#cena.saindo{opacity:0}
+#cena video{width:100%;height:100%;object-fit:contain;display:block}
+#cena .cena-tit{position:absolute;left:0;right:0;top:max(24px,env(safe-area-inset-top));text-align:center;color:#fff;opacity:0;transform:translateY(-8px);transition:opacity .8s,transform .8s;text-shadow:0 2px 14px #000,0 0 30px #000;pointer-events:none}
+#cena .cena-tit small{display:block;font:800 14px/1 Urbanist,sans-serif;letter-spacing:4px;text-transform:uppercase;color:#FFB547;margin-bottom:8px}
+#cena .cena-tit b{font:800 clamp(26px,4.5vw,46px)/1.1 Urbanist,sans-serif}
+#cena.com-tit .cena-tit{opacity:1;transform:none}
+#cena .cena-frase{position:absolute;left:6vw;right:6vw;bottom:max(70px,calc(env(safe-area-inset-bottom) + 60px));margin:0;text-align:center;color:#EAF7F4;font:italic 600 clamp(16px,2.2vw,24px)/1.4 'Nunito Sans',sans-serif;text-shadow:0 2px 12px #000,0 0 24px #000;opacity:0;transition:opacity 1s;pointer-events:none}
+#cena.com-frase .cena-frase{opacity:1}
+#cena .cena-bts{position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));display:flex;gap:8px}
+#cena .cena-bts button{background:rgba(6,19,23,.7);color:#fff;border:1px solid rgba(23,233,213,.5);border-radius:999px;padding:9px 16px;font:700 14px 'Nunito Sans',sans-serif;cursor:pointer}

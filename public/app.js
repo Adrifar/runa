@@ -232,7 +232,7 @@ function receber(msg) {
       if (permitido(msg.op, msg.de)) { aplicar(msg.op); salvar(); rede.enviar({ t: 'op', op: msg.op, de: msg.de }); avisarOp(msg.op, msg.de); atualizarTudo(msg.op.k); }
       else rede.enviar({ t: 'snap', s: snapshot(), para: msg.de });
       break;
-    case 'eph': if (msg.e && msg.e.tipo === 'som') Som.criatura(msg.e.t, msg.e.a); else if (msg.e && msg.e.tipo === 'fx') tocarFx(msg.e.a, msg.e.b, msg.e.fx); else efemero(msg.e, msg.de); break;
+    case 'eph': if (msg.e && msg.e.tipo === 'som') Som.criatura(msg.e.t, msg.e.a); else if (msg.e && msg.e.tipo === 'fx') tocarFx(msg.e.a, msg.e.b, msg.e.fx); else if (msg.e && msg.e.tipo === 'cena') { if (S && msg.de === S.mestre) tocarCena(msg.e); } else efemero(msg.e, msg.de); break;
     case 'hb': if (!ehMestre()) { rede.ultimoMestre = Date.now(); marcarConexao(); } break;
   }
 }
@@ -255,6 +255,24 @@ setInterval(marcarConexao, 5000);
 /* ===================== efêmeros (régua, ping) ===================== */
 const efs = []; // {tipo, ..., ate}
 function efemero(e, de) { e.ate = Date.now() + (e.tipo === 'ping' ? 1600 : 2500); e.de = de; const i = efs.findIndex((x) => x.tipo === e.tipo && x.de === de && e.tipo === 'regua'); if (i >= 0) efs.splice(i, 1); efs.push(e); pedirDesenho(); }
+// Cena de capítulo: vídeo em tela cheia para toda a mesa (o mestre dispara; cada aparelho escolhe o vídeo em pé ou deitado)
+function tocarCena(e) {
+  const cp = CAMPANHAS.find((x) => x.id === e.camp); const k = cp && cp.caps.find((x) => x.n === +e.cap); if (!k || !k.cena) return;
+  const velha = $('#cena'); if (velha) velha.remove();
+  const emPe = innerHeight > innerWidth; const src = emPe ? (k.cena.v || k.cena.h) : (k.cena.h || k.cena.v);
+  const el = document.createElement('div'); el.id = 'cena';
+  el.innerHTML = `<video playsinline preload="auto"></video><div class="cena-tit"><small>Capítulo ${k.n}</small><b>${esc(k.titulo)}</b></div><p class="cena-frase">${esc(k.cena.frase || '')}</p>
+    <div class="cena-bts"><button class="cena-som" hidden>Ativar som</button><button class="cena-pular">Pular ›</button></div>`;
+  document.body.appendChild(el);
+  const v = el.querySelector('video'); v.src = src; v.muted = !!Som.mudo;
+  let fim = false; const fechar = () => { if (fim) return; fim = true; el.classList.add('saindo'); setTimeout(() => { v.pause(); el.remove(); }, 700); };
+  el.querySelector('.cena-pular').onclick = fechar;
+  const bSom = el.querySelector('.cena-som'); bSom.onclick = () => { v.muted = false; bSom.hidden = true; };
+  v.addEventListener('ended', fechar); v.addEventListener('error', fechar);
+  v.addEventListener('timeupdate', () => { const d = v.duration || 8; el.classList.toggle('com-tit', v.currentTime < Math.min(3.5, d * 0.4)); el.classList.toggle('com-frase', v.currentTime > d - 4); });
+  const p = v.play(); if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => {}); if (!Som.mudo) bSom.hidden = false; });
+  requestAnimationFrame(() => el.classList.add('on'));
+}
 function mandarEfemero(e) { efemero({ ...e }, eu.id); rede.enviar({ t: 'eph', e, de: eu.id }); }
 
 /* ===================== câmera e desenho ===================== */
@@ -1024,8 +1042,8 @@ function abaMesa(c) {
     const thumb = (id) => (MAPAS_PRONTOS.find((p) => p.id === id) || {}).thumb || '';
     h += `<div class="cab"><h3>${CAMPANHAS.length > 1 ? 'Campanhas' : 'Campanha'}</h3></div>` + CAMPANHAS.map((cp) => `<div class="card camp"><div class="camp-cab"><img src="${thumb(cp.capa)}" alt=""><div><b>${esc(cp.nome)}</b><small>${esc(cp.resumo)}</small></div></div>
       <a class="btn" href="${cp.pagina}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ler a campanha (só para o mestre)</a>
-      <div class="camp-caps">${cp.caps.map((k) => `<div class="camp-cap"><b>Capítulo ${k.n} · ${esc(k.nivel)}</b><span>${esc(k.titulo)}</span><div><button class="btn peq t" data-montar="${cp.id}:${k.n}">Montar</button><button class="btn peq" data-cap="${k.mapa}">Só o mapa</button></div></div>`).join('')}</div>
-      <p class="mut" style="margin:0"><b>Montar</b> abre o mapa com os NPCs e os inimigos no lugar, escondidos pela névoa. <b>Só o mapa</b> abre o mapa limpo. Os NPCs também ficam no botão de criatura, na aba Campanha.</p></div>`).join('');
+      <div class="camp-caps">${cp.caps.map((k) => `<div class="camp-cap"><b>Capítulo ${k.n} · ${esc(k.nivel)}</b><span>${esc(k.titulo)}</span><div><button class="btn peq t" data-montar="${cp.id}:${k.n}">Montar</button><button class="btn peq" data-cap="${k.mapa}">Só o mapa</button>${k.cena ? `<button class="btn peq" data-cena="${cp.id}:${k.n}" title="Mostra o vídeo do capítulo para toda a mesa">▶ Cena</button>` : ''}</div></div>`).join('')}</div>
+      <p class="mut" style="margin:0"><b>Montar</b> abre o mapa com os NPCs e os inimigos no lugar, escondidos pela névoa. <b>Só o mapa</b> abre o mapa limpo. <b>▶ Cena</b> mostra o vídeo de abertura do capítulo na tela de todos ao mesmo tempo. Os NPCs também ficam no botão de criatura, na aba Campanha.</p></div>`).join('');
     h += `<div class="cab"><h3>Mapa</h3></div>
     <div class="card sec">
       <div><label>Mapas pintados</label>${cartoesProntos(m.tipo === 'imagem' ? m.pronto : null)}</div>
@@ -1049,6 +1067,7 @@ function abaMesa(c) {
   if (ehMestre()) h += `<div class="cab"><h3>Mesa</h3></div><div class="card sec"><div><label>Nome da mesa</label><input id="mNome" value="${esc(S.nome)}"></div><div class="linha2"><button class="btn" id="mExp">Exportar mesa</button><button class="btn" id="mImp">Importar</button></div></div>`;
   h += `</div>`; c.innerHTML = h;
   $$('[data-pronto]', c).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto)));
+  $$('[data-cena]', c).forEach((b) => (b.onclick = () => { const [camp, cap] = b.dataset.cena.split(':'); const e = { tipo: 'cena', camp, cap: +cap }; tocarCena(e); rede.enviar({ t: 'eph', e, de: eu.id }); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
   $$('[data-montar]', c).forEach((b) => (b.onclick = () => { const [id, n] = b.dataset.montar.split(':'); montarCapitulo(id, n); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
   $$('[data-cap]', c).forEach((b) => (b.onclick = () => { usarPronto(b.dataset.cap); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
   $$('[data-tema]', c).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; $$('[data-tema]', c).forEach((x) => x.classList.toggle('on', x === b)); }));
