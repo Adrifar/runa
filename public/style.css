@@ -447,7 +447,7 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 }
 .camp-caps{grid-template-columns:1fr 1fr}
 .camp-cap{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:10px;border:1px solid var(--linha);background:rgba(255,255,255,.03);font-size:13px}
-.camp-cap b{font-size:12px;color:#FFB547}.camp-cap>div{display:flex;gap:6px;margin-top:4px}.camp-cap .btn{flex:1;padding:6px 4px;font-size:12px}
+.camp-cap b{font-size:12px;color:#FFB547}.camp-cap>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.camp-cap .btn[data-cena]{flex:1 1 100%;border-color:rgba(255,181,71,.6);color:#FFB547}.camp-cap .btn{flex:1;padding:6px 4px;font-size:12px}
 .ti-nota{margin:0;font-size:12.5px;line-height:1.4;color:#FFE2B0;background:rgba(255,181,71,.08);border-left:3px solid #FFB547;padding:6px 8px;border-radius:0 8px 8px 0}
 .npcs .it.on{border-color:#17E9D5;background:rgba(23,233,213,.1)}
 .npcs .it em.chip{font-style:normal;font-size:10px;padding:1px 6px;margin-left:4px}
