@@ -1067,7 +1067,7 @@ function abaMesa(c) {
   if (ehMestre()) h += `<div class="cab"><h3>Mesa</h3></div><div class="card sec"><div><label>Nome da mesa</label><input id="mNome" value="${esc(S.nome)}"></div><div class="linha2"><button class="btn" id="mExp">Exportar mesa</button><button class="btn" id="mImp">Importar</button></div></div>`;
   h += `</div>`; c.innerHTML = h;
   $$('[data-pronto]', c).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto)));
-  $$('[data-cena]', c).forEach((b) => (b.onclick = () => { const [camp, cap] = b.dataset.cena.split(':'); const e = { tipo: 'cena', camp, cap: +cap }; tocarCena(e); rede.enviar({ t: 'eph', e, de: eu.id }); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
+  $$('[data-cena]', c).forEach((b) => (b.onclick = () => { const [camp, cap] = b.dataset.cena.split(':'); const e = { tipo: 'cena', camp, cap: +cap }; tocarCena(e); rede.enviar({ t: 'eph', e, de: eu.id }); }));
   $$('[data-montar]', c).forEach((b) => (b.onclick = () => { const [id, n] = b.dataset.montar.split(':'); montarCapitulo(id, n); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
   $$('[data-cap]', c).forEach((b) => (b.onclick = () => { usarPronto(b.dataset.cap); if (ehCelular()) { $('#painel').classList.add('fechado'); marcarNav('mapa'); } }));
   $$('[data-tema]', c).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; $$('[data-tema]', c).forEach((x) => x.classList.toggle('on', x === b)); }));
