@@ -261,12 +261,14 @@ function tocarCena(e) {
   const velha = $('#cena'); if (velha) velha.remove();
   const emPe = innerHeight > innerWidth; const src = emPe ? (k.cena.v || k.cena.h) : (k.cena.h || k.cena.v);
   const el = document.createElement('div'); el.id = 'cena';
-  el.innerHTML = `<video playsinline preload="auto"></video><div class="cena-tit"><small>Capítulo ${k.n}</small><b>${esc(k.titulo)}</b></div><p class="cena-frase">${esc(k.cena.frase || '')}</p>
+  el.innerHTML = `<video playsinline preload="auto"></video><div class="cena-tit"><small>Capítulo ${k.n}</small><b>${esc(k.titulo)}</b></div><div class="cena-pausa" aria-hidden="true"></div><p class="cena-frase">${esc(k.cena.frase || '')}</p>
     <div class="cena-bts"><button class="cena-som" hidden>Ativar som</button><button class="cena-pular">Pular ›</button></div>`;
   document.body.appendChild(el);
   const v = el.querySelector('video'); v.src = src; v.muted = !!Som.mudo;
   let fim = false; const fechar = () => { if (fim) return; fim = true; el.classList.add('saindo'); setTimeout(() => { v.pause(); el.remove(); }, 700); };
   el.querySelector('.cena-pular').onclick = fechar;
+  // toque ou clique no vídeo pausa; o mesmo gesto continua
+  v.addEventListener('click', () => { if (fim) return; if (v.paused) { v.play().catch(() => {}); el.classList.remove('pausado'); } else { v.pause(); el.classList.add('pausado'); } });
   const bSom = el.querySelector('.cena-som'); bSom.onclick = () => { v.muted = false; bSom.hidden = true; };
   v.addEventListener('ended', fechar); v.addEventListener('error', fechar);
   v.addEventListener('timeupdate', () => { const d = v.duration || 8; el.classList.toggle('com-tit', v.currentTime < Math.min(3.5, d * 0.4)); el.classList.toggle('com-frase', v.currentTime > d - 4); });

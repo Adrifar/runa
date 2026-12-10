@@ -480,3 +480,8 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 #cena.com-frase .cena-frase{opacity:1}
 #cena .cena-bts{position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));display:flex;gap:8px}
 #cena .cena-bts button{background:rgba(6,19,23,.7);color:#fff;border:1px solid rgba(23,233,213,.5);border-radius:999px;padding:9px 16px;font:700 14px 'Nunito Sans',sans-serif;cursor:pointer}
+#cena video{cursor:pointer}
+#cena .cena-pausa{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;background:rgba(6,19,23,.55);border:2px solid rgba(23,233,213,.6);opacity:0;transform:scale(.8);transition:opacity .25s,transform .25s;pointer-events:none}
+#cena .cena-pausa::before,#cena .cena-pausa::after{content:"";position:absolute;top:26px;width:9px;height:32px;border-radius:3px;background:#fff}
+#cena .cena-pausa::before{left:28px}#cena .cena-pausa::after{right:28px}
+#cena.pausado .cena-pausa{opacity:1;transform:none}
