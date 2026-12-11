@@ -293,7 +293,33 @@ const tela = (wx, wy) => { const [cx, cy] = centroCam(), c = Math.cos(cam.r), s 
 const mundo = (sx, sy) => { const [cx, cy] = centroCam(), c = Math.cos(cam.r), s = Math.sin(cam.r); const ux = sx - W / 2, uy = sy - H / 2; return [cx + (ux * c + uy * s) / cam.z, cy + (-ux * s + uy * c) / cam.z]; };
 // deixa o ponto do mundo (wx, wy) embaixo do ponto da tela (sx, sy), com o zoom e a rotação atuais
 function fixarCam(wx, wy, sx, sy) { const c = Math.cos(cam.r), s = Math.sin(cam.r); const ux = sx - W / 2, uy = sy - H / 2; const cx = wx - (ux * c + uy * s) / cam.z, cy = wy - (-ux * s + uy * c) / cam.z; cam.x = cx - W / 2 / cam.z; cam.y = cy - H / 2 / cam.z; }
-function girar(graus) { const [cx, cy] = centroCam(); cam.r = graus === 0 ? 0 : cam.r + graus * Math.PI / 180; cam.r = Math.atan2(Math.sin(cam.r), Math.cos(cam.r)); if (Math.abs(cam.r) < 1e-6) cam.r = 0; cam.x = cx - W / 2 / cam.z; cam.y = cy - H / 2 / cam.z; const b = $('#zGiro0'); if (b) { b.textContent = Math.round(cam.r * 180 / Math.PI) + '°'; b.classList.toggle('oculto', !cam.r); } pedirDesenho(); }
+function girar(graus) { const [cx, cy] = centroCam(); definirGiro(graus === 0 ? 0 : cam.r + graus * Math.PI / 180); cam.x = cx - W / 2 / cam.z; cam.y = cy - H / 2 / cam.z; pedirDesenho(); }
+// giro livre (360°): guarda o ângulo normalizado e atualiza o rótulo
+function definirGiro(r) { cam.r = Math.atan2(Math.sin(r), Math.cos(r)); if (Math.abs(cam.r) < 1e-6) cam.r = 0; const b = $('#zGiro0'); if (b) b.textContent = grausGiro() + '°'; pedirDesenho(); }
+const grausGiro = () => ((Math.round(cam.r * 180 / Math.PI) % 360) + 360) % 360;
+let modoGiro = false, giroArr = null;
+// alças de giro: um pouco para fora de cada canto do mapa, na tela
+function alcasGiro() {
+  if (!S || !S.mapa) return []; const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const [ox, oy] = tela(mw / 2, mh / 2);
+  return [[0, 0], [mw, 0], [mw, mh], [0, mh]].map(([x, y]) => { const [sx, sy] = tela(x, y); const d = Math.hypot(sx - ox, sy - oy) || 1; const l = ehCelular() ? 84 : 96, t = ehCelular() ? 30 : 34, r = W - 30, bt = H - (ehCelular() ? 160 : 120); // fora do mapa visível, a alça fica presa dentro da tela, longe das ferramentas
+    return [clamp(sx + (sx - ox) / d * 24, l, Math.max(l, r)), clamp(sy + (sy - oy) / d * 24, t, Math.max(t, bt)), sx, sy]; });
+}
+const alcaEm = (x, y) => alcasGiro().findIndex(([ax, ay]) => Math.hypot(ax - x, ay - y) < 26);
+function alternarModoGiro(on) {
+  modoGiro = on === undefined ? !modoGiro : on; giroArr = null; const b = $('#zGiro0'); if (b) b.classList.toggle('on', modoGiro);
+  const g = $('#giroBar'); if (g) g.classList.toggle('oculto', !modoGiro); if (cv) cv.style.cursor = ''; pedirDesenho();
+}
+function desenharAlcasGiro() {
+  const al = alcasGiro(); if (!al.length) return; ctx.save();
+  ctx.strokeStyle = 'rgba(63,214,198,.9)'; ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]); ctx.beginPath(); al.forEach(([, , x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+  al.forEach(([x, y], i) => {
+    const ativo = giroArr && giroArr.i === i; ctx.fillStyle = ativo ? '#3FD6C6' : 'rgba(8,28,34,.92)'; ctx.strokeStyle = '#3FD6C6'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 16, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = ativo ? '#06221F' : '#3FD6C6'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 8, -2.6, 1.2); ctx.stroke();
+    const ex = x + 8 * Math.cos(1.2), ey = y + 8 * Math.sin(1.2); ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(ex + 4, ey - 1); ctx.lineTo(ex - 3.5, ey + 3.5); ctx.lineTo(ex - 1.5, ey - 4); ctx.closePath(); ctx.fill();
+  });
+  ctx.restore();
+}
 function revelado(x, y) { return !S.nevoa.ativa || !!S.nevoa.rev[Math.round(x) + ',' + Math.round(y)]; }
 function tokenVisivel(t) {
   if (ehMestre()) return true; if (t.oculto) return false; if (t.dono === eu.id) return true;
@@ -374,6 +400,7 @@ function desenhar(tq) {
   Efeitos.eventosQuadro(ctx, T_); if (Efeitos.temAlgo()) precisaDesenhar = true;
   ctx.restore();
   if (caixaSel) { const [ax, ay] = caixaSel.a, [bx, by] = caixaSel.b; ctx.save(); ctx.fillStyle = 'rgba(255,200,87,.12)'; ctx.strokeStyle = '#FFC857'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)); ctx.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)); ctx.restore(); }
+  if (modoGiro) desenharAlcasGiro();
 }
 function desenharToken(t, vez, livre) {
   const agora = performance.now(); const fase = (t.id.charCodeAt(t.id.length - 1) || 0) * 0.7; const caido = t.pvMax > 0 && t.pv <= 0;
@@ -463,8 +490,9 @@ function celulasPincel(wx, wy) {
 function ligarMapa() {
   cv.addEventListener('pointerdown', (e) => {
     cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
-    if (ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z, c: mundo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) }; arrasto = null; regua = null; pincel = null; areaTmp = null; caixaSel = null; return; }
+    if (ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z, c: mundo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), ang: Math.atan2(b[1] - a[1], b[0] - a[0]), r: cam.r }; giroArr = null; arrasto = null; regua = null; pincel = null; areaTmp = null; caixaSel = null; return; }
     if (!S || S.mapa.tipo === 'vazio') return;
+    if (modoGiro) { const i = alcaEm(e.offsetX, e.offsetY); if (i >= 0) { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); giroArr = { i, piv: [mw / 2, mh / 2], ps, a0: Math.atan2(e.offsetY - ps[1], e.offsetX - ps[0]), r0: cam.r }; cv.style.cursor = 'grabbing'; pedirDesenho(); return; } }
     if (ehCelular() && ['regua', 'area', 'nevoa', 'vivo'].includes(ferramenta) && !opcRecolhida) { opcRecolhida = true; $('#opcFerr').classList.add('recolhida'); }
     const [wx, wy] = mundo(e.offsetX, e.offsetY);
     const agora = Date.now(); if (agora - ultimoToque < 320) { mandarEfemero({ tipo: 'ping', x: wx, y: wy, cor: corMinha() }); ultimoToque = 0; return; } ultimoToque = agora;
@@ -493,7 +521,13 @@ function ligarMapa() {
   cv.addEventListener('pointermove', (e) => { if (alvoModo) { miraPos = mundo(e.offsetX, e.offsetY); pedirDesenho(); } });
   cv.addEventListener('pointermove', (e) => {
     if (!ponteiros.has(e.pointerId)) return; ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
-    if (pinch && ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); cam.z = clamp(pinch.z * d / pinch.d, 0.2, 3); const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; fixarCam(pinch.c[0], pinch.c[1], mx, my); pedirDesenho(); return; }
+    if (pinch && ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); cam.z = clamp(pinch.z * d / pinch.d, 0.2, 3); if (modoGiro) definirGiro(pinch.r + Math.atan2(b[1] - a[1], b[0] - a[0]) - pinch.ang); const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; fixarCam(pinch.c[0], pinch.c[1], mx, my); pedirDesenho(); return; }
+    if (giroArr) { // gira em volta do centro do mapa; Shift encaixa de 15 em 15°, e perto de 0/90/180/270° ele gruda
+      let r = giroArr.r0 + Math.atan2(e.offsetY - giroArr.ps[1], e.offsetX - giroArr.ps[0]) - giroArr.a0; const q = Math.PI / 12, q4 = Math.PI / 2;
+      if (e.shiftKey) r = Math.round(r / q) * q; else if (Math.abs(r - Math.round(r / q4) * q4) < 0.05) r = Math.round(r / q4) * q4;
+      definirGiro(r); fixarCam(giroArr.piv[0], giroArr.piv[1], giroArr.ps[0], giroArr.ps[1]); return;
+    }
+    if (modoGiro && !e.buttons) { cv.style.cursor = alcaEm(e.offsetX, e.offsetY) >= 0 ? 'grab' : ''; }
     const [wx, wy] = mundo(e.offsetX, e.offsetY);
     if (regua) { regua.b = [wx, wy]; pedirDesenho(); return; }
     if (caixaSel) { caixaSel.b = [e.offsetX, e.offsetY]; pedirDesenho(); return; }
@@ -506,6 +540,7 @@ function ligarMapa() {
   });
   const fim = (e) => {
     ponteiros.delete(e.pointerId); if (pinch) { if (ponteiros.size < 2) pinch = null; return; }
+    if (giroArr) { giroArr = null; cv.style.cursor = 'grab'; pedirDesenho(); return; }
     if (regua) { if (distPes(regua.a, regua.b) > 0) mandarEfemero({ tipo: 'regua', a: regua.a, b: regua.b, cor: corMinha() }); regua = null; pedirDesenho(); return; }
     if (pincelVivo) { const s_ = pincelVivo.pts; pincelVivo = null; if (s_.length) fazer({ k: 'vivoAdd', s: s_ }); pedirDesenho(); return; }
     if (pincel) { const cells = [...pincel.cells]; const on = pincel.on; pincel = null; if (cells.length) fazer({ k: 'nevoa', cells, on }); return; }
@@ -587,7 +622,8 @@ function montarMesa() {
     <div id="tokInfo" class="oculto"></div>
     <div id="vazioMapa" class="oculto"></div>
     <div id="barraTok"></div>
-    <div id="zoomBox"><button class="btn peq" id="zGiroE" title="Girar o mapa para a esquerda" aria-label="Girar o mapa para a esquerda">⟲</button><button class="btn peq oculto" id="zGiro0" title="Voltar o mapa para a posição original">0°</button><button class="btn peq" id="zGiroD" title="Girar o mapa para a direita" aria-label="Girar o mapa para a direita">⟳</button><button class="btn peq" id="zMenos">−</button><button class="btn peq" id="zMais">+</button></div>
+    <div id="giroBar" class="oculto"><span>Arraste as alças dos cantos para girar<span class="so-pc"> · Shift gira de 15 em 15°</span><span class="so-cel"> · ou gire com dois dedos</span></span><button class="btn peq" id="gEndireitar">Endireitar</button><button class="btn peq p" id="gPronto">Pronto</button></div>
+    <div id="zoomBox"><button class="btn peq" id="zGiroE" title="Girar o mapa para a esquerda" aria-label="Girar o mapa para a esquerda">⟲</button><button class="btn peq" id="zGiro0" title="Girar livre: arraste as alças dos cantos do mapa" aria-label="Girar o mapa livremente">0°</button><button class="btn peq" id="zGiroD" title="Girar o mapa para a direita" aria-label="Girar o mapa para a direita">⟳</button><button class="btn peq" id="zMenos">−</button><button class="btn peq" id="zMais">+</button></div>
   </main>
   <aside id="painel" class="fechado">
     <nav id="abas"></nav>
@@ -596,7 +632,7 @@ function montarMesa() {
   <nav id="navMob"></nav>`;
   cv = $('#cv'); ctx = cv.getContext('2d'); redimensionar(); ligarMapa();
   $('#zMenos').onclick = () => zoom(1 / 1.25); $('#zMais').onclick = () => zoom(1.25);
-  $('#zGiroE').onclick = () => girar(-15); $('#zGiroD').onclick = () => girar(15); $('#zGiro0').onclick = () => girar(0);
+  $('#zGiroE').onclick = () => girar(-15); $('#zGiroD').onclick = () => girar(15); $('#zGiro0').onclick = () => alternarModoGiro(); $('#gPronto').onclick = () => alternarModoGiro(false); $('#gEndireitar').onclick = () => { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); definirGiro(0); fixarCam(mw / 2, mh / 2, ps[0], ps[1]); };
   $('#btSair').onclick = sair;
   $('#btSom').onclick = () => { const m_ = Som.alternar(); $('#btSom').innerHTML = m_ ? ICO_MUDO : ICO_SOM; if (!m_) Som.clack(); };
   if ($('#btCod')) $('#btCod').onclick = copiarConvite;
@@ -1525,7 +1561,7 @@ function sair() { rede.parar(); clearInterval(helloT); clearInterval(hbT); MESA 
 setInterval(() => { if (MESA && S && MESA.papel === 'jogador' && sincronizado) { const rec = ls.get('runa_recentes', []); const r = rec.find((x) => x.codigo === MESA.codigo); if (r && r.nome !== S.nome) { r.nome = S.nome; ls.set('runa_recentes', rec); } } }, 4000);
 
 document.addEventListener('pointerdown', () => Som.destravar(), { once: true });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && alvoModo) { cancelarAlvo(); toast('Ataque cancelado.'); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modoGiro) { alternarModoGiro(false); return; } if (e.key === 'Escape' && alvoModo) { cancelarAlvo(); toast('Ataque cancelado.'); } });
 /* ===================== versão nova ===================== */
 // o build grava a versão em /versao.json; se mudar, aparece "Nova versão · Atualizar" ao lado do "Ao vivo"
 let versaoNova = false;
