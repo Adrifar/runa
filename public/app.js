@@ -305,11 +305,14 @@ function alcasGiro() {
     return [clamp(sx + (sx - ox) / d * 24, l, Math.max(l, r)), clamp(sy + (sy - oy) / d * 24, t, Math.max(t, bt)), sx, sy]; });
 }
 const alcaEm = (x, y) => alcasGiro().findIndex(([ax, ay]) => Math.hypot(ax - x, ay - y) < 26);
+// mapa novo, capítulo montado ou mesa aberta: começa sempre na posição original
+function endireitarCam() { if (modoGiro) alternarModoGiro(false); definirGiro(0); }
 function alternarModoGiro(on) {
   modoGiro = on === undefined ? !modoGiro : on; giroArr = null; const b = $('#zGiro0'); if (b) b.classList.toggle('on', modoGiro);
   const g = $('#giroBar'); if (g) g.classList.toggle('oculto', !modoGiro); if (cv) cv.style.cursor = ''; pedirDesenho();
 }
 function desenharAlcasGiro() {
+  if (!S || S.mapa.tipo === 'vazio') return;
   const al = alcasGiro(); if (!al.length) return; ctx.save();
   ctx.strokeStyle = 'rgba(63,214,198,.9)'; ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]); ctx.beginPath(); al.forEach(([, , x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
   al.forEach(([x, y], i) => {
@@ -492,7 +495,7 @@ function ligarMapa() {
     cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z, c: mundo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), ang: Math.atan2(b[1] - a[1], b[0] - a[0]), r: cam.r }; giroArr = null; arrasto = null; regua = null; pincel = null; areaTmp = null; caixaSel = null; return; }
     if (!S || S.mapa.tipo === 'vazio') return;
-    if (modoGiro) { const i = alcaEm(e.offsetX, e.offsetY); if (i >= 0) { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); giroArr = { i, piv: [mw / 2, mh / 2], ps, a0: Math.atan2(e.offsetY - ps[1], e.offsetX - ps[0]), r0: cam.r }; cv.style.cursor = 'grabbing'; pedirDesenho(); return; } }
+    if (modoGiro && S.mapa.tipo !== 'vazio') { const i = alcaEm(e.offsetX, e.offsetY); if (i >= 0) { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); giroArr = { i, piv: [mw / 2, mh / 2], ps, a0: Math.atan2(e.offsetY - ps[1], e.offsetX - ps[0]), r0: cam.r }; cv.style.cursor = 'grabbing'; pedirDesenho(); return; } }
     if (ehCelular() && ['regua', 'area', 'nevoa', 'vivo'].includes(ferramenta) && !opcRecolhida) { opcRecolhida = true; $('#opcFerr').classList.add('recolhida'); }
     const [wx, wy] = mundo(e.offsetX, e.offsetY);
     const agora = Date.now(); if (agora - ultimoToque < 320) { mandarEfemero({ tipo: 'ping', x: wx, y: wy, cor: corMinha() }); ultimoToque = 0; return; } ultimoToque = agora;
@@ -1015,7 +1018,7 @@ function montarCapitulo(cpId, num) {
       // névoa: cobre tudo e revela só o ponto de partida
       fazer({ k: 'nevoaAtiva', v: !!cap.nevoa });
       if (cap.nevoa) { fazer({ k: 'nevoaTudo', on: false }); if (cap.revelar) { const [u0, v0, u1, v1] = cap.revelar; const cells = []; for (let y = Math.floor(v0 * m.rows); y < Math.ceil(v1 * m.rows); y++) for (let x = Math.floor(u0 * m.cols); x < Math.ceil(u1 * m.cols); x++) cells.push(x + ',' + y); fazer({ k: 'nevoa', cells, on: true }); } }
-      centralizar(); toast(`Capítulo ${cap.n} montado: ${cap.titulo}.`);
+      endireitarCam(); centralizar(); toast(`Capítulo ${cap.n} montado: ${cap.titulo}.`);
     };
     setTimeout(pronto_, 150);
   }, 'Montar capítulo');
@@ -1104,7 +1107,7 @@ function atualizarTudo(k) {
     if ($('#vzImg')) { $$('[data-pronto]', vz).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto))); $$('[data-tema]', vz).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; novoMapa(); })); $('#vzImg').onclick = escolherImagem; $('#vzBranco').onclick = () => fazer({ k: 'mapa', m: { tipo: 'branco', cols: 30, rows: 20 } }) || centralizar(); }
     if ($('#vzFicha')) $('#vzFicha').onclick = () => { abrirAba('fichas'); novaFicha(); };
   } else vz.classList.add('oculto');
-  if (k === 'mapa' || k === 'snap' || k === 'tudo') { if (k !== 'snap' || !cam.ajustada) setTimeout(centralizar, 30); montarOpcoes(); }
+  if (k === 'mapa' || k === 'snap' || k === 'tudo') { if (k !== 'snap' || !cam.ajustada) setTimeout(() => { endireitarCam(); centralizar(); }, 30); montarOpcoes(); }
   if (k === 'nevoaAtiva' && $('#oNevAt')) $('#oNevAt').checked = S.nevoa.ativa;
   if (tokSel && !S.tokens.some((t) => t.id === tokSel)) tokSel = null;
   mostrarTokInfo(); atualizarVez(); montarBarraTok(); pedirDesenho();
@@ -1544,7 +1547,7 @@ function telaEntrada() {
   }));
 }
 function entrar(m) {
-  Som.ambiente(false); MESA = m; eu.id = idPara(m.codigo, m.papel); sincronizado = false; cam.ajustada = false; tokSel = null; fichaAberta = null; aba = 'mesa'; logPrivado.length = 0;
+  Som.ambiente(false); MESA = m; eu.id = idPara(m.codigo, m.papel); sincronizado = false; cam.ajustada = false; endireitarCam(); tokSel = null; fichaAberta = null; aba = 'mesa'; logPrivado.length = 0;
   if (m.papel === 'mestre') {
     S.mestre = eu.id; notasMestre = ls.get('runa_nm_' + m.codigo, '') || '';
     const im = ls.get('runa_img_' + m.codigo, null); imgMapa = null; imgDataURL = null;
