@@ -1286,7 +1286,7 @@ function fichaEditor(c, f) {
   $$('[data-a]', c).forEach((i) => (i.onchange = () => fichaEditor(c, atual())));
   // modificador editável: vazio volta ao calculado; igual ao calculado também
   $$('[data-m]', c).forEach((i) => { i.onfocus = () => i.select(); i.onchange = () => { const k = i.dataset.m, a_ = atual(); a_.modM = { ...(a_.modM || {}) }; const t = i.value.trim().replace(',', '.'); const v = parseInt(t, 10);
-    if (t === '' || isNaN(v) || v === mod(a_.atr[k])) delete a_.modM[k]; else a_.modM[k] = clamp(v, -10, 30); salvarF(true); i.onchange = null; setTimeout(() => fichaEditor(c, atual()), 0); }; });
+    if (t === '' || isNaN(v) || v === mod(a_.atr[k])) delete a_.modM[k]; else a_.modM[k] = v; salvarF(true); i.onchange = null; setTimeout(() => fichaEditor(c, atual()), 0); }; });
   $$('[data-c=nivel],[data-c=ca]', c).forEach((i) => (i.onchange = () => fichaEditor(c, atual())));
   $$('[data-s]', c).forEach((i) => (i.onchange = () => { atual().salv[i.dataset.s] = i.checked; salvarF(true); fichaEditor(c, atual()); }));
   $$('[data-p]', c).forEach((i) => (i.onchange = () => { atual().prof[i.dataset.p] = i.checked; salvarF(true); fichaEditor(c, atual()); }));
