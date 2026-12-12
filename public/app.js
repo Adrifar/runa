@@ -880,7 +880,7 @@ function mostrarTokInfo() {
   if (fT && podeMover(t) && (fT.magias || []).length) h += `<div class="fxs-t">Magias</div><div class="mg-fic-l ti">${(fT.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l).map((m) => `<button class="mgb" data-tmg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>`;
   if (podeMover(t)) h += `<div class="fxs-t">Atacar ou lançar efeito</div><div class="fxs">${FX_LISTA.map(([k, n]) => `<button class="fxb fx-${k}" data-fx="${k}" title="${n}">${svgFx(k)}<span>${n}</span></button>`).join('')}</div>`;
   if (podeArrastar(t)) h += `<div class="ti-tam"><span class="mut">Tamanho</span><button class="btn peq" id="tiTamM" aria-label="Diminuir token">−</button><b>${nomeTam(t.tam || 1)}</b><button class="btn peq" id="tiTamP" aria-label="Aumentar token">+</button></div>`;
-  if (ehMestre() && t.dono && t.dono !== eu.id) h += `<button class="btn peq ti-trava ${t.trava ? 'on' : ''}" id="tiTrava">${t.trava ? 'Destravar este token' : 'Travar este token'}</button>`;
+  if (ehMestre() && (t.pj || t.fichaId)) h += `<button class="btn peq ti-trava ${t.trava ? 'on' : ''}" id="tiTrava">${t.trava ? 'Destravar este token' : 'Travar este token'}</button>`;
   if (t.fichaId) h += `<button class="btn peq" id="tiFicha">Abrir ficha</button>`;
   else if (ehMestre()) h += `<div class="linha2"><button class="btn peq" id="tiEd">Editar</button><button class="btn peq x" id="tiDel">Remover</button></div>`;
   if (ehCelular()) h += `<button class="ti-mais" id="tiMais">${tiExpandido ? 'Menos ▾' : 'Mais ações ▴'}</button>`;
