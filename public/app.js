@@ -304,13 +304,13 @@ function girar(graus) { if (!ehMestre()) return; if (S.trava) return toast('A me
 function enviarGiro() { if (ehMestre() && S && Math.abs((S.mapa.giro || 0) - cam.r) > 1e-4) fazer({ k: 'mapaAjuste', m: { giro: cam.r } }); }
 function aplicarGiroMesa() { if (!S) return; const [cx, cy] = centroCam(); definirGiro(S.mapa.giro || 0); cam.x = cx - W / 2 / cam.z; cam.y = cy - H / 2 / cam.z; }
 // giro livre (360°): guarda o ângulo normalizado e atualiza o rótulo
-function definirGiro(r) { cam.r = Math.atan2(Math.sin(r), Math.cos(r)); if (Math.abs(cam.r) < 1e-6) cam.r = 0; const b = $('#zGiro0'); if (b) b.textContent = grausGiro() + '°'; pedirDesenho(); }
+function definirGiro(r) { cam.r = Math.atan2(Math.sin(r), Math.cos(r)); if (Math.abs(cam.r) < 1e-6) cam.r = 0; const b = $('#zGiro0'); if (b) b.textContent = grausGiro() + '°'; const bs = $('#zMapa svg'); if (bs) bs.style.transform = `rotate(${cam.r}rad)`; pedirDesenho(); }
 const grausGiro = () => ((Math.round(cam.r * 180 / Math.PI) % 360) + 360) % 360;
 let modoGiro = false, giroArr = null;
 // alças de giro: um pouco para fora de cada canto do mapa, na tela
 function alcasGiro() {
   if (!S || !S.mapa) return []; const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const [ox, oy] = tela(mw / 2, mh / 2);
-  return [[0, 0], [mw, 0], [mw, mh], [0, mh]].map(([x, y]) => { const [sx, sy] = tela(x, y); const d = Math.hypot(sx - ox, sy - oy) || 1; const l = ehCelular() ? 84 : 96, t = ehCelular() ? 30 : 34, r = W - 30, bt = H - (ehCelular() ? 160 : 120); // fora do mapa visível, a alça fica presa dentro da tela, longe das ferramentas
+  return [[0, 0], [mw, 0], [mw, mh], [0, mh]].map(([x, y]) => { const [sx, sy] = tela(x, y); const d = Math.hypot(sx - ox, sy - oy) || 1; const l = ehCelular() ? 72 : 96, t = ehCelular() ? 110 : 34, r = W - (ehCelular() ? 80 : 30), bt = H - (ehCelular() ? 100 : 120); // fora do mapa visível, a alça fica presa dentro da tela, longe das ferramentas
     return [clamp(sx + (sx - ox) / d * 24, l, Math.max(l, r)), clamp(sy + (sy - oy) / d * 24, t, Math.max(t, bt)), sx, sy]; });
 }
 const alcaEm = (x, y) => alcasGiro().findIndex(([ax, ay]) => Math.hypot(ax - x, ay - y) < 26);
@@ -331,7 +331,7 @@ function alternarModoEsticar(on) {
 function infoEsticar() { const i = $('#esInfo'); if (i && S) i.textContent = `${S.mapa.cols} × ${S.mapa.rows} quadrados · ${Math.round((S.mapa.esX || 1) * 100)}% × ${Math.round((S.mapa.esY || 1) * 100)}%`; }
 function alcasEsticar() {
   if (!S || S.mapa.tipo !== 'imagem' || !imgMapa) return []; const [lw, lh] = dimsImg(S.mapa);
-  const l = ehCelular() ? 84 : 96, t = 34, r = W - 30, bt = H - (ehCelular() ? 170 : 130); // presas dentro da tela, longe das barras
+  const l = ehCelular() ? 72 : 96, t = ehCelular() ? 110 : 34, r = W - (ehCelular() ? 80 : 30), bt = H - (ehCelular() ? 100 : 130); // presas dentro da tela, longe das barras
   return [['xy', lw, lh], ['x', lw, lh / 2], ['y', lw / 2, lh]].map(([k, x, y]) => { const [sx, sy] = tela(x, y); return { k, sx: clamp(sx, l, Math.max(l, r)), sy: clamp(sy, t, Math.max(t, bt)) }; });
 }
 function desenharAlcasEsticar() {
@@ -708,7 +708,7 @@ function montarMesa() {
     <div id="barraTok"></div>
     <div id="esticarBar" class="oculto"><span>Arraste as alças: o canto mantém a proporção, as laterais esticam só a largura ou a altura. <b id="esInfo"></b></span><button class="btn peq" id="eOriginal">Original</button><button class="btn peq p" id="ePronto">Pronto</button></div>
     <div id="giroBar" class="oculto"><span>Arraste as alças dos cantos para girar<span class="so-pc"> · Shift gira de 15 em 15°</span><span class="so-cel"> · ou gire com dois dedos</span></span><button class="btn peq" id="gEndireitar">Endireitar</button><button class="btn peq p" id="gPronto">Pronto</button></div>
-    <div id="zoomBox"><button class="btn peq" id="zGiroE" title="Girar o mapa para a esquerda" aria-label="Girar o mapa para a esquerda">⟲</button><button class="btn peq" id="zGiro0" title="Girar livre: arraste as alças dos cantos do mapa" aria-label="Girar o mapa livremente">0°</button><button class="btn peq" id="zEsticar" title="Esticar a imagem do mapa sobre a grade" aria-label="Esticar o mapa">⬈</button><button class="btn peq" id="zGiroD" title="Girar o mapa para a direita" aria-label="Girar o mapa para a direita">⟳</button><button class="btn peq" id="zMenos">−</button><button class="btn peq" id="zMais">+</button></div>
+    <div id="zoomBox"><button class="btn peq" id="zGiroE" title="Girar o mapa para a esquerda" aria-label="Girar o mapa para a esquerda">⟲</button><button class="btn peq" id="zGiro0" title="Girar livre: arraste as alças dos cantos do mapa" aria-label="Girar o mapa livremente">0°</button><button class="btn peq" id="zEsticar" title="Esticar a imagem do mapa sobre a grade" aria-label="Esticar o mapa">⬈</button><button class="btn peq" id="zGiroD" title="Girar o mapa para a direita" aria-label="Girar o mapa para a direita">⟳</button><button class="btn peq" id="zMenos">−</button><button class="btn peq" id="zMais">+</button><button class="btn" id="zMapa" aria-label="Controles do mapa" title="Controles do mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 4.5l2.6 7.5H9.4z" fill="currentColor" stroke="none"/><path d="M12 19.5l-2.6-7.5h5.2z" opacity=".45" fill="currentColor" stroke="none"/></svg></button></div>
   </main>
   <aside id="painel" class="fechado">
     <nav id="abas"></nav>
@@ -717,6 +717,10 @@ function montarMesa() {
   <nav id="navMob"></nav>`;
   cv = $('#cv'); ctx = cv.getContext('2d'); redimensionar(); ligarMapa();
   $('#zMenos').onclick = () => zoom(1 / 1.25); $('#zMais').onclick = () => zoom(1.25);
+  // no celular os controles do mapa ficam guardados num botão e somem sozinhos
+  const zb = $('#zoomBox'); let zbT = 0; const zbFechar = () => { if (!modoGiro && !modoEsticar) zb.classList.remove('aberto'); }; const zbAdiar = () => { clearTimeout(zbT); zbT = setTimeout(zbFechar, 6000); };
+  $('#zMapa').onclick = () => { zb.classList.toggle('aberto'); zbAdiar(); }; zb.addEventListener('click', zbAdiar);
+  cv.addEventListener('pointerdown', () => { if (ehCelular()) zbFechar(); });
   $('#zGiroE').onclick = () => girar(-15); $('#zGiroD').onclick = () => girar(15); $('#zGiro0').onclick = () => alternarModoGiro(); $('#zEsticar').onclick = () => alternarModoEsticar(); $('#ePronto').onclick = () => alternarModoEsticar(false); $('#eOriginal').onclick = () => { fazer({ k: 'mapaAjuste', m: { esX: 1, esY: 1 } }); infoEsticar(); }; $('#gPronto').onclick = () => alternarModoGiro(false); $('#gEndireitar').onclick = () => { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); definirGiro(0); fixarCam(mw / 2, mh / 2, ps[0], ps[1]); enviarGiro(); };
   $('#btSair').onclick = sair;
   $('#btSom').onclick = () => { const m_ = Som.alternar(); $('#btSom').innerHTML = m_ ? ICO_MUDO : ICO_SOM; if (!m_) Som.clack(); };

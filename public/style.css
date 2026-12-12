@@ -509,3 +509,19 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 .ti-tam{display:flex;align-items:center;gap:8px;margin:4px 0}
 .ti-tam b{min-width:92px;text-align:center;color:var(--ouro,#FFC857);font-size:13px}
 .ti-tam .btn{min-width:34px}
+/* controles do mapa recolhidos no celular */
+#zMapa{display:none}
+#zMapa svg{width:22px;height:22px;transition:transform .2s}
+@media (max-width:900px){
+  #zoomBox{flex-direction:column;align-items:flex-end;right:8px;bottom:8px;gap:6px}
+  #zoomBox>.btn:not(#zMapa){display:none;min-width:46px;height:42px;background:rgba(8,28,34,.94);border:1px solid rgba(63,214,198,.35);color:#e6f2f3;font-size:17px}
+  #zoomBox.aberto>.btn:not(#zMapa):not(.oculto){display:inline-flex;align-items:center;justify-content:center}
+  #zMapa{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;padding:0;border-radius:50%;background:rgba(8,28,34,.92)}
+  #zoomBox.aberto #zMapa{border-color:#3FD6C6;color:#3FD6C6}
+  #barraTok{max-width:calc(100% - 56px - 64px)}
+  #giroBar,#esticarBar{top:8px;bottom:auto;left:72px;right:8px;max-width:none}
+}
+@media (max-width:900px){
+  #zoomBox>#zGiro0.on{background:#3FD6C6;color:#06221F;border-color:#3FD6C6}
+  #zoomBox>#zEsticar.on{background:#FFC857;color:#3a2600;border-color:#FFC857}
+}
