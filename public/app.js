@@ -61,10 +61,12 @@ function prepararMapa() {
     else if (!m.pronto && imgMapa && imgMapa._pronto) imgMapa = null;
   }
   if (m.tipo === 'imagem' && imgMapa) {
-    const esc_ = CS / (m.imgEscala || 70); m.cols = Math.ceil(largMapa(imgMapa) * esc_ / CS); m.rows = Math.ceil(altMapa(imgMapa) * esc_ / CS); if (imgMapa.tagName === 'VIDEO' && imgMapa.paused) imgMapa.play().catch(() => {});
+    const [lw_, lh_] = dimsImg(m); m.cols = Math.max(1, Math.ceil(lw_ / CS - 0.001)); m.rows = Math.max(1, Math.ceil(lh_ / CS - 0.001)); if (imgMapa.tagName === 'VIDEO' && imgMapa.paused) imgMapa.play().catch(() => {});
   }
   pedirDesenho();
 }
+// tamanho da imagem do mapa na grade: célula da imagem e o esticar do mestre (largura e altura)
+function dimsImg(m) { const e = CS / (m.imgEscala || 70); return [largMapa(imgMapa) * e * (m.esX || 1), altMapa(imgMapa) * e * (m.esY || 1)]; }
 function pontoInicial() {
   if (MAS && MAS.salas[0]) { const s = MAS.salas[0]; return [s.x + 1, s.y + 1]; }
   return [Math.floor(S.mapa.cols / 2), Math.floor(S.mapa.rows / 2)];
@@ -84,8 +86,8 @@ function permitido(op, de) {
   if (!S) return false;
   if (de === S.mestre) return true;
   switch (op.k) {
-    case 'tokMove': { const t = S.tokens.find((x) => x.id === op.id); return t && t.dono === de; }
-    case 'tokTam': { const t = S.tokens.find((x) => x.id === op.id); return t && t.dono === de; }
+    case 'tokMove': { const t = S.tokens.find((x) => x.id === op.id); return t && t.dono === de && !S.trava && !t.trava; }
+    case 'tokTam': { const t = S.tokens.find((x) => x.id === op.id); return t && t.dono === de && !S.trava && !t.trava; }
     case 'ficha': { const f = S.fichas[op.f.id]; return op.f.dono === de && (!f || f.dono === de); }
     case 'fichaDel': { const f = S.fichas[op.id]; return f && f.dono === de; }
     case 'roll': return op.e && op.e.quemId === de;
@@ -102,6 +104,8 @@ function aplicar(op) {
   const m = S;
   switch (op.k) {
     case 'tokMove': { const t = m.tokens.find((x) => x.id === op.id); if (t) { t.x = op.x; t.y = op.y; if (t.pj) autoRevelar(t); } break; }
+    case 'mapaAjuste': { const es = (op.m.esX !== undefined && op.m.esX !== m.mapa.esX) || (op.m.esY !== undefined && op.m.esY !== m.mapa.esY); m.mapa = { ...m.mapa, ...op.m }; if (es) { prepararMapa(); reposicionarTokens(); } break; }
+    case 'trava': m.trava = !!op.v; break;
     case 'tokTam': { const t = m.tokens.find((x) => x.id === op.id); if (t) { t.tam = clamp(+op.tam || 1, 0.3, 8); if (op.x !== undefined) { t.x = op.x; t.y = op.y; } } break; }
     case 'tokSet': { const i = m.tokens.findIndex((x) => x.id === op.t.id); if (i >= 0) { const ant = m.tokens[i].pv; m.tokens[i] = { ...m.tokens[i], ...op.t }; reagirPV(m.tokens[i], ant); } else { m.tokens.push(op.t); somEntrada(op.t); } break; }
     case 'tokDel': m.tokens = m.tokens.filter((x) => x.id !== op.id); m.ini.lista = m.ini.lista.filter((x) => x.tokId !== op.id); break;
@@ -118,7 +122,7 @@ function aplicar(op) {
     case 'nevoaAuto': m.nevoa.auto = op.v; break;
     case 'vivoAdd': m.mapa.vivo = (m.mapa.vivo || []).concat(op.s || []).slice(-4000); break;
     case 'vivoLimpar': m.mapa.vivo = []; break;
-    case 'mapa': { const novo = (op.m.tema && op.m.tema !== m.mapa.tema) || (op.m.tipo && op.m.tipo !== m.mapa.tipo) || (op.m.seed && op.m.seed !== m.mapa.seed) || (op.m.imgVer && op.m.imgVer !== m.mapa.imgVer) || op.m.tam !== undefined; m.mapa = { ...m.mapa, ...op.m }; if (novo) { m.nevoa.rev = {}; m.areas = []; if (!op.m.vivo) m.mapa.vivo = []; } if (op.m.tipo !== 'imagem') { imgMapa = null; imgDataURL = null; } prepararMapa(); reposicionarTokens(); break; }
+    case 'mapa': { const novo = (op.m.tema && op.m.tema !== m.mapa.tema) || (op.m.tipo && op.m.tipo !== m.mapa.tipo) || (op.m.seed && op.m.seed !== m.mapa.seed) || (op.m.imgVer && op.m.imgVer !== m.mapa.imgVer) || op.m.tam !== undefined; m.mapa = { ...m.mapa, ...op.m }; if (novo) { m.mapa.giro = 0; m.mapa.esX = 1; m.mapa.esY = 1; m.nevoa.rev = {}; m.areas = []; if (!op.m.vivo) m.mapa.vivo = []; } if (op.m.tipo !== 'imagem') { imgMapa = null; imgDataURL = null; } prepararMapa(); reposicionarTokens(); break; }
     case 'areaAdd': m.areas.push(op.a); Efeitos.registrar({ tipo: 'explosao', x: op.a.x, y: op.a.y, r: Math.max(CS, (op.a.pes / 5) * CS), cor: op.a.cor || '#FF8A3D', dur: 900 }); Som.magia(); break;
     case 'areaDel': m.areas = m.areas.filter((x) => x.id !== op.id); break;
     case 'areasLimpar': m.areas = []; break;
@@ -295,7 +299,10 @@ const tela = (wx, wy) => { const [cx, cy] = centroCam(), c = Math.cos(cam.r), s 
 const mundo = (sx, sy) => { const [cx, cy] = centroCam(), c = Math.cos(cam.r), s = Math.sin(cam.r); const ux = sx - W / 2, uy = sy - H / 2; return [cx + (ux * c + uy * s) / cam.z, cy + (-ux * s + uy * c) / cam.z]; };
 // deixa o ponto do mundo (wx, wy) embaixo do ponto da tela (sx, sy), com o zoom e a rotação atuais
 function fixarCam(wx, wy, sx, sy) { const c = Math.cos(cam.r), s = Math.sin(cam.r); const ux = sx - W / 2, uy = sy - H / 2; const cx = wx - (ux * c + uy * s) / cam.z, cy = wy - (-ux * s + uy * c) / cam.z; cam.x = cx - W / 2 / cam.z; cam.y = cy - H / 2 / cam.z; }
-function girar(graus) { const [cx, cy] = centroCam(); definirGiro(graus === 0 ? 0 : cam.r + graus * Math.PI / 180); cam.x = cx - W / 2 / cam.z; cam.y = cy - H / 2 / cam.z; pedirDesenho(); }
+function girar(graus) { if (!ehMestre()) return; if (S.trava) return toast('A mesa está travada. Destrave no cadeado para girar o mapa.'); const [cx, cy] = centroCam(); definirGiro(graus === 0 ? 0 : cam.r + graus * Math.PI / 180); cam.x = cx - W / 2 / cam.z; cam.y = cy - H / 2 / cam.z; enviarGiro(); pedirDesenho(); }
+// o giro do mestre vale para a mesa inteira
+function enviarGiro() { if (ehMestre() && S && Math.abs((S.mapa.giro || 0) - cam.r) > 1e-4) fazer({ k: 'mapaAjuste', m: { giro: cam.r } }); }
+function aplicarGiroMesa() { if (!S) return; const [cx, cy] = centroCam(); definirGiro(S.mapa.giro || 0); cam.x = cx - W / 2 / cam.z; cam.y = cy - H / 2 / cam.z; }
 // giro livre (360°): guarda o ângulo normalizado e atualiza o rótulo
 function definirGiro(r) { cam.r = Math.atan2(Math.sin(r), Math.cos(r)); if (Math.abs(cam.r) < 1e-6) cam.r = 0; const b = $('#zGiro0'); if (b) b.textContent = grausGiro() + '°'; pedirDesenho(); }
 const grausGiro = () => ((Math.round(cam.r * 180 / Math.PI) % 360) + 360) % 360;
@@ -310,8 +317,29 @@ const alcaEm = (x, y) => alcasGiro().findIndex(([ax, ay]) => Math.hypot(ax - x, 
 // mapa novo, capítulo montado ou mesa aberta: começa sempre na posição original
 function endireitarCam() { if (modoGiro) alternarModoGiro(false); definirGiro(0); }
 function alternarModoGiro(on) {
-  modoGiro = on === undefined ? !modoGiro : on; giroArr = null; const b = $('#zGiro0'); if (b) b.classList.toggle('on', modoGiro);
+  on = on === undefined ? !modoGiro : on; if (on && (!ehMestre() || S.trava)) { if (S.trava) toast('A mesa está travada. Destrave no cadeado para girar o mapa.'); return; }
+  if (on) alternarModoEsticar(false); modoGiro = on; giroArr = null; const b = $('#zGiro0'); if (b) b.classList.toggle('on', modoGiro);
   const g = $('#giroBar'); if (g) g.classList.toggle('oculto', !modoGiro); if (cv) cv.style.cursor = ''; pedirDesenho();
+}
+// esticar a imagem do mapa sobre a grade: canto mantém a proporção, laterais esticam só largura ou altura
+let modoEsticar = false, esArr = null;
+function alternarModoEsticar(on) {
+  on = on === undefined ? !modoEsticar : on;
+  if (on) { if (!ehMestre()) return; if (S.trava) return toast('A mesa está travada. Destrave no cadeado para esticar o mapa.'); if (S.mapa.tipo !== 'imagem' || !imgMapa) return toast('Só mapas de imagem (pintados ou enviados) podem ser esticados; os gerados já seguem a grade.'); alternarModoGiro(false); }
+  modoEsticar = on; esArr = null; const b = $('#zEsticar'); if (b) b.classList.toggle('on', modoEsticar); const g = $('#esticarBar'); if (g) g.classList.toggle('oculto', !modoEsticar); infoEsticar(); if (cv) cv.style.cursor = ''; pedirDesenho();
+}
+function infoEsticar() { const i = $('#esInfo'); if (i && S) i.textContent = `${S.mapa.cols} × ${S.mapa.rows} quadrados · ${Math.round((S.mapa.esX || 1) * 100)}% × ${Math.round((S.mapa.esY || 1) * 100)}%`; }
+function alcasEsticar() {
+  if (!S || S.mapa.tipo !== 'imagem' || !imgMapa) return []; const [lw, lh] = dimsImg(S.mapa);
+  const l = ehCelular() ? 84 : 96, t = 34, r = W - 30, bt = H - (ehCelular() ? 170 : 130); // presas dentro da tela, longe das barras
+  return [['xy', lw, lh], ['x', lw, lh / 2], ['y', lw / 2, lh]].map(([k, x, y]) => { const [sx, sy] = tela(x, y); return { k, sx: clamp(sx, l, Math.max(l, r)), sy: clamp(sy, t, Math.max(t, bt)) }; });
+}
+function desenharAlcasEsticar() {
+  if (!S || S.mapa.tipo !== 'imagem' || !imgMapa) return; const [lw, lh] = dimsImg(S.mapa); const cs = [[0, 0], [lw, 0], [lw, lh], [0, lh]].map(([x, y]) => tela(x, y));
+  ctx.save(); ctx.strokeStyle = 'rgba(255,200,87,.95)'; ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]); ctx.beginPath(); cs.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+  alcasEsticar().forEach((a) => { const at = esArr && esArr.k === a.k; const s = a.k === 'xy' ? 11 : 8; ctx.fillStyle = at ? '#FFC857' : 'rgba(8,28,34,.95)'; ctx.strokeStyle = '#FFC857'; ctx.lineWidth = 2; ctx.fillRect(a.sx - s, a.sy - s, s * 2, s * 2); ctx.strokeRect(a.sx - s, a.sy - s, s * 2, s * 2);
+    ctx.strokeStyle = at ? '#3a2600' : '#FFC857'; ctx.lineWidth = 1.6; ctx.beginPath(); if (a.k === 'xy') { ctx.moveTo(a.sx - 5, a.sy + 5); ctx.lineTo(a.sx + 5, a.sy - 5); ctx.moveTo(a.sx + 5, a.sy - 5); ctx.lineTo(a.sx + 5, a.sy - 1); ctx.moveTo(a.sx + 5, a.sy - 5); ctx.lineTo(a.sx + 1, a.sy - 5); } else if (a.k === 'x') { ctx.moveTo(a.sx - 4, a.sy); ctx.lineTo(a.sx + 4, a.sy); } else { ctx.moveTo(a.sx, a.sy - 4); ctx.lineTo(a.sx, a.sy + 4); } ctx.stroke(); });
+  ctx.restore();
 }
 function desenharAlcasGiro() {
   if (!S || S.mapa.tipo === 'vazio') return;
@@ -355,7 +383,7 @@ function desenhar(tq) {
     if ((x1 - x0) * (y1 - y0) < 90000) { ctx.strokeStyle = 'rgba(201,214,223,.08)'; ctx.lineWidth = 1 / cam.z; ctx.beginPath(); for (let x = x0; x <= x1; x++) { ctx.moveTo(x * CS, y0 * CS); ctx.lineTo(x * CS, y1 * CS); } for (let y = y0; y <= y1; y++) { ctx.moveTo(x0 * CS, y * CS); ctx.lineTo(x1 * CS, y * CS); } ctx.stroke(); } }
   // mapa
   if (m.tipo === 'masmorra' && camadaMapa) ctx.drawImage(camadaMapa, 0, 0);
-  else if (m.tipo === 'imagem' && imgMapa) { const e = CS / (m.imgEscala || 70); const lw = largMapa(imgMapa) * e, lh = altMapa(imgMapa) * e; ctx.drawImage(imgMapa, 0, 0, lw, lh); const pc = imgMapa._pronto && pronto(imgMapa._pronto); if (pc && pc.recorte) { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(pc.recorte, 0, 0, lw, lh); ctx.restore(); } if (imgMapa.tagName === 'VIDEO') precisaDesenhar = true; }
+  else if (m.tipo === 'imagem' && imgMapa) { const [lw, lh] = dimsImg(m); ctx.drawImage(imgMapa, 0, 0, lw, lh); const pc = imgMapa._pronto && pronto(imgMapa._pronto); if (pc && pc.recorte) { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(pc.recorte, 0, 0, lw, lh); ctx.restore(); } if (imgMapa.tagName === 'VIDEO') precisaDesenhar = true; }
   else if (m.tipo === 'imagem') { ctx.fillStyle = '#0A1A1F'; ctx.fillRect(0, 0, mw, mh); }
   else if (m.tipo === 'branco') { ctx.fillStyle = '#0E2228'; ctx.fillRect(0, 0, mw, mh); }
   if (vivo && m.tipo === 'masmorra') Efeitos.fundo(ctx, MAS, T_, visivel);
@@ -368,7 +396,7 @@ function desenhar(tq) {
     // grade
     ctx.strokeStyle = m.tipo === 'masmorra' ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.14)'; ctx.lineWidth = 1 / cam.z;
     ctx.beginPath(); for (let x = 0; x <= m.cols; x++) { ctx.moveTo(x * CS, 0); ctx.lineTo(x * CS, mh); } for (let y = 0; y <= m.rows; y++) { ctx.moveTo(0, y * CS); ctx.lineTo(mw, y * CS); } ctx.stroke();
-    if (m.tipo === 'imagem' && imgMapa && imgMapa._pronto) { const pc = pronto(imgMapa._pronto); if (pc && pc.recorte) { const e = CS / (m.imgEscala || 70); ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(pc.recorte, 0, 0, largMapa(imgMapa) * e, altMapa(imgMapa) * e); ctx.restore(); } }
+    if (m.tipo === 'imagem' && imgMapa && imgMapa._pronto) { const pc = pronto(imgMapa._pronto); if (pc && pc.recorte) { const [lw, lh] = dimsImg(m); ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(pc.recorte, 0, 0, lw, lh); ctx.restore(); } }
     // números das salas para o mestre
     if (vm && MAS) { ctx.font = '700 18px Urbanist, Arial'; ctx.fillStyle = 'rgba(23,233,213,.55)'; MAS.salas.forEach((s, i) => ctx.fillText(String(i + 1), s.x * CS + 8, s.y * CS + 22)); }
   }
@@ -391,8 +419,8 @@ function desenhar(tq) {
   // pincel de névoa
   if (pincel && pincel.cells.size) { ctx.fillStyle = pincel.on ? 'rgba(23,233,213,.25)' : 'rgba(255,92,138,.25)'; pincel.cells.forEach((c) => { const [x, y] = c.split(',').map(Number); ctx.fillRect(x * CS, y * CS, CS, CS); }); }
   // token sendo arrastado
-  if (arrasto && arrasto.tok && arrasto.moveu) { ctx.globalAlpha = 0.75;
-    if (arrasto.grupo) { const dx = (arrasto.wx - arrasto.x0) / CS, dy = (arrasto.wy - arrasto.y0) / CS; selMulti.forEach((id) => { const t = S.tokens.find((x) => x.id === id); if (t && podeMover(t)) { const [x, y] = posGrupo(t, dx, dy); desenharToken({ ...t, x, y }, false, true); } }); }
+  if (arrasto && arrasto.tok && arrasto.moveu && podeArrastar(arrasto.tok)) { ctx.globalAlpha = 0.75;
+    if (arrasto.grupo) { const dx = (arrasto.wx - arrasto.x0) / CS, dy = (arrasto.wy - arrasto.y0) / CS; selMulti.forEach((id) => { const t = S.tokens.find((x) => x.id === id); if (t && podeArrastar(t)) { const [x, y] = posGrupo(t, dx, dy); desenharToken({ ...t, x, y }, false, true); } }); }
     else { const t = arrasto.tok; const [x, y] = posSolta(t, arrasto.wx, arrasto.wy); desenharToken({ ...t, x, y }, false, true); }
     ctx.globalAlpha = 1; }
   // efêmeros
@@ -406,7 +434,8 @@ function desenhar(tq) {
   ctx.restore();
   if (caixaSel) { const [ax, ay] = caixaSel.a, [bx, by] = caixaSel.b; ctx.save(); ctx.fillStyle = 'rgba(255,200,87,.12)'; ctx.strokeStyle = '#FFC857'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)); ctx.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)); ctx.restore(); }
   if (modoGiro) desenharAlcasGiro();
-  if (!modoGiro) desenharPuxador();
+  if (modoEsticar) desenharAlcasEsticar();
+  if (!modoGiro && !modoEsticar) desenharPuxador();
 }
 function desenharToken(t, vez, livre) {
   const agora = performance.now(); const fase = (t.id.charCodeAt(t.id.length - 1) || 0) * 0.7; const caido = t.pvMax > 0 && t.pv <= 0;
@@ -424,6 +453,7 @@ function desenharToken(t, vez, livre) {
   ctx.restore();
   if (caido) { ctx.strokeStyle = 'rgba(255,77,109,.9)'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx - r * 0.5, cy - r * 0.5); ctx.lineTo(cx + r * 0.5, cy + r * 0.5); ctx.moveTo(cx + r * 0.5, cy - r * 0.5); ctx.lineTo(cx - r * 0.5, cy + r * 0.5); ctx.stroke(); ctx.lineCap = 'butt'; }
   aroMetal(cx, cy, r, cor, tokSel === t.id, t.oculto, t.pj);
+  if (t.trava || (S.trava && t.pj)) desenharCadeado(cx + r * 0.72, cy - r * 0.72, Math.max(7, r * 0.26));
   const verPV = t.pvMax > 0 && (ehMestre() || t.dono === eu.id || t.pj);
   if (verPV && !livre) { const f = clamp(t.pv / t.pvMax, 0, 1); const R = r + 4; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke(); ctx.strokeStyle = f > 0.5 ? '#34D399' : f > 0.25 ? '#FFC857' : '#FF5C8A'; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke(); ctx.lineCap = 'butt'; }
   if (t.conds && t.conds.length && !livre) { ctx.fillStyle = '#FF5C8A'; ctx.strokeStyle = '#12062B'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx + r * 0.75, cy - r * 0.75, 8, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = '800 10px Urbanist, Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(t.conds.length), cx + r * 0.75, cy - r * 0.75 + 0.5); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'; }
@@ -495,7 +525,7 @@ function mudarTam(t, tam) {
   fazer({ k: 'tokTam', id: t.id, tam, x, y });
 }
 let redim = null; // puxador de tamanho em uso
-function puxadorTok() { const t = tokSel && S.tokens.find((x) => x.id === tokSel); if (!t || !podeMover(t) || !tokenVisivel(t)) return null; const tam = redim && redim.t.id === t.id ? redim.tam : t.tam || 1; const [sx, sy] = tela((t.x + tam) * CS, (t.y + tam) * CS); return { t, sx, sy }; }
+function puxadorTok() { const t = tokSel && S.tokens.find((x) => x.id === tokSel); if (!t || !podeArrastar(t) || !tokenVisivel(t)) return null; const tam = redim && redim.t.id === t.id ? redim.tam : t.tam || 1; const [sx, sy] = tela((t.x + tam) * CS, (t.y + tam) * CS); return { t, sx, sy }; }
 function desenharPuxador() {
   const p = puxadorTok(); if (!p) return; const { sx, sy } = p; ctx.save(); const r = ehCelular() ? 13 : 10;
   ctx.fillStyle = redim ? '#FFC857' : 'rgba(8,28,34,.92)'; ctx.strokeStyle = '#FFC857'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill(); ctx.stroke();
@@ -503,7 +533,14 @@ function desenharPuxador() {
   if (redim) { ctx.font = '600 12px system-ui, sans-serif'; const txt = nomeTam(redim.tam); const w = ctx.measureText(txt).width + 14; ctx.fillStyle = 'rgba(8,28,34,.92)'; ctx.fillRect(sx + 14, sy - 11, w, 22); ctx.fillStyle = '#FFC857'; ctx.fillText(txt, sx + 21, sy + 4); }
   ctx.restore();
 }
+function desenharCadeado(x, y, s) {
+  ctx.save(); ctx.fillStyle = 'rgba(8,28,34,.95)'; ctx.strokeStyle = '#FFC857'; ctx.lineWidth = Math.max(1.2, s * 0.16); ctx.beginPath(); ctx.arc(x, y, s, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#FFC857'; ctx.fillRect(x - s * 0.45, y - s * 0.05, s * 0.9, s * 0.62); ctx.beginPath(); ctx.arc(x, y - s * 0.08, s * 0.3, Math.PI, 0); ctx.stroke(); ctx.restore();
+}
 function podeMover(t) { return ehMestre() || t.dono === eu.id; }
+// mover e redimensionar: o mestre sempre; o jogador só o próprio token, se a mesa e o token não estiverem travados
+function podeArrastar(t) { return ehMestre() || (t.dono === eu.id && !S.trava && !t.trava); }
+const avisoTrava = (t) => toast(S.trava ? 'O mestre travou a mesa: os tokens não podem ser movidos agora.' : `O mestre travou ${t.nome || 'este token'}.`);
 function addVivo(wx, wy) {
   const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const r = opc.vivoTam * CS * 0.5; const ult = pincelVivo.pts[pincelVivo.pts.length - 1];
   if (ult && Math.hypot(ult.u * mw - wx, ult.v * mh - wy) < r * 0.35) return;
@@ -519,7 +556,8 @@ function ligarMapa() {
     cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z, c: mundo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), ang: Math.atan2(b[1] - a[1], b[0] - a[0]), r: cam.r }; giroArr = null; arrasto = null; regua = null; pincel = null; areaTmp = null; caixaSel = null; return; }
     if (!S || S.mapa.tipo === 'vazio') return;
-    if (!modoGiro && S.mapa.tipo !== 'vazio') { const p = puxadorTok(); if (p && Math.hypot(e.offsetX - p.sx, e.offsetY - p.sy) < (ehCelular() ? 22 : 15)) { redim = { t: p.t, tam: p.t.tam || 1 }; cv.style.cursor = 'nwse-resize'; pedirDesenho(); return; } }
+    if (modoEsticar) { const a = alcasEsticar().find((q) => Math.hypot(e.offsetX - q.sx, e.offsetY - q.sy) < (ehCelular() ? 24 : 18)); if (a) { const [lw, lh] = dimsImg(S.mapa); esArr = { k: a.k, x0: S.mapa.esX || 1, y0: S.mapa.esY || 1, lw, lh, p0: mundo(e.offsetX, e.offsetY) }; cv.style.cursor = a.k === 'x' ? 'ew-resize' : a.k === 'y' ? 'ns-resize' : 'nwse-resize'; pedirDesenho(); return; } }
+    if (!modoGiro && !modoEsticar && S.mapa.tipo !== 'vazio') { const p = puxadorTok(); if (p && Math.hypot(e.offsetX - p.sx, e.offsetY - p.sy) < (ehCelular() ? 22 : 15)) { redim = { t: p.t, tam: p.t.tam || 1 }; cv.style.cursor = 'nwse-resize'; pedirDesenho(); return; } }
     if (modoGiro && S.mapa.tipo !== 'vazio') { const i = alcaEm(e.offsetX, e.offsetY); if (i >= 0) { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); giroArr = { i, piv: [mw / 2, mh / 2], ps, a0: Math.atan2(e.offsetY - ps[1], e.offsetX - ps[0]), r0: cam.r }; cv.style.cursor = 'grabbing'; pedirDesenho(); return; } }
     if (ehCelular() && ['regua', 'area', 'nevoa', 'vivo'].includes(ferramenta) && !opcRecolhida) { opcRecolhida = true; $('#opcFerr').classList.add('recolhida'); }
     const [wx, wy] = mundo(e.offsetX, e.offsetY);
@@ -534,11 +572,11 @@ function ligarMapa() {
     if (ferramenta === 'area') { areaTmp = { id: uid(), tipo: opc.areaTipo, pes: opc.areaPes, cor: opc.areaCor, x: wx, y: wy, dx: 1, dy: 0, dono: eu.id }; if (opc.ima && (opc.areaTipo === 'circulo' || opc.areaTipo === 'cubo')) { const c = [Math.round(wx / CS) * CS, Math.round(wy / CS) * CS]; areaTmp.x = c[0]; areaTmp.y = c[1]; } pedirDesenho(); return; }
     if (ferramenta === 'selecao') {
       const ts = tokenEm(wx, wy);
-      if (ts && podeMover(ts)) { const novo = !selMulti.has(ts.id); selMulti.add(ts.id); arrasto = { tok: ts, grupo: true, sel: true, novo, wx, wy, x0: wx, y0: wy, moveu: false }; pedirDesenho(); return; }
+      if (ts && podeArrastar(ts)) { const novo = !selMulti.has(ts.id); selMulti.add(ts.id); arrasto = { tok: ts, grupo: true, sel: true, novo, wx, wy, x0: wx, y0: wy, moveu: false }; pedirDesenho(); return; }
       if (!e.shiftKey) selMulti.clear(); caixaSel = { a: [e.offsetX, e.offsetY], b: [e.offsetX, e.offsetY] }; pedirDesenho(); return;
     }
     const t = tokenEm(wx, wy);
-    if (t && e.shiftKey && podeMover(t)) { selMulti.has(t.id) ? selMulti.delete(t.id) : selMulti.add(t.id); pedirDesenho(); return; }
+    if (t && e.shiftKey && podeArrastar(t)) { selMulti.has(t.id) ? selMulti.delete(t.id) : selMulti.add(t.id); pedirDesenho(); return; }
     if (t && selMulti.size > 1 && selMulti.has(t.id)) { arrasto = { tok: t, grupo: true, wx, wy, x0: wx, y0: wy, moveu: false }; return; }
     if (!t || !selMulti.has(t.id)) limparSelecao();
     if (!t && MAS && (ferramenta === 'mover' || ferramenta === 'criatura')) { const px = Math.floor(wx / CS), py = Math.floor(wy / CS); if (px >= 0 && py >= 0 && px < MAS.W && py < MAS.H && MAS.g[py * MAS.W + px] === 2 && (ehMestre() || revelado(px, py))) { const c = px + ',' + py; fazer({ k: 'porta', c, v: !(S.portas || {})[c] }); return; } }
@@ -550,12 +588,19 @@ function ligarMapa() {
   cv.addEventListener('pointermove', (e) => {
     if (!ponteiros.has(e.pointerId)) return; ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (pinch && ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); cam.z = clamp(pinch.z * d / pinch.d, 0.2, 3); if (modoGiro) definirGiro(pinch.r + Math.atan2(b[1] - a[1], b[0] - a[0]) - pinch.ang); const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; fixarCam(pinch.c[0], pinch.c[1], mx, my); pedirDesenho(); return; }
+    if (esArr) { // esticar: o canto de cima à esquerda fica parado
+      const a = esArr; const [mx_, my_] = mundo(e.offsetX, e.offsetY); const wx_ = a.lw + mx_ - a.p0[0], wy_ = a.lh + my_ - a.p0[1]; let fx = 1, fy = 1; // relativo ao ponto onde a alça foi pega
+      if (a.k === 'xy') { const s = (wx_ * a.lw + wy_ * a.lh) / (a.lw * a.lw + a.lh * a.lh); fx = fy = s; } else if (a.k === 'x') fx = wx_ / a.lw; else fy = wy_ / a.lh;
+      if (opc.ima) { if (a.k !== 'y') { const c = Math.max(1, Math.round(a.lw * fx / CS)); const nf = c * CS / a.lw; if (a.k === 'xy') fy = nf; fx = nf; } else { const c = Math.max(1, Math.round(a.lh * fy / CS)); fy = c * CS / a.lh; } }
+      S.mapa.esX = clamp(Math.round(a.x0 * fx * 1000) / 1000, 0.2, 5); S.mapa.esY = clamp(Math.round(a.y0 * fy * 1000) / 1000, 0.2, 5); prepararMapa(); infoEsticar(); return;
+    }
+    if (modoEsticar && !e.buttons) { const a = alcasEsticar().find((q) => Math.hypot(e.offsetX - q.sx, e.offsetY - q.sy) < 18); cv.style.cursor = a ? (a.k === 'x' ? 'ew-resize' : a.k === 'y' ? 'ns-resize' : 'nwse-resize') : ''; }
     if (redim) { // puxador: o tamanho segue o ponteiro, preso ao canto de cima do token
       const [wx_, wy_] = mundo(e.offsetX, e.offsetY); const t = redim.t; let v = Math.max(wx_ / CS - t.x, wy_ / CS - t.y);
       if (opc.ima) v = v < 0.75 ? 0.5 : Math.round(v); else v = Math.round(v * 10) / 10;
       redim.tam = clamp(v, opc.ima ? 0.5 : 0.3, Math.min(8, S.mapa.cols - t.x, S.mapa.rows - t.y)); pedirDesenho(); return;
     }
-    if (!modoGiro && !e.buttons) { const p = puxadorTok(); const sob = p && Math.hypot(e.offsetX - p.sx, e.offsetY - p.sy) < 15; if (sob) cv.style.cursor = 'nwse-resize'; else if (cv.style.cursor === 'nwse-resize') cv.style.cursor = ''; }
+    if (!modoGiro && !modoEsticar && !e.buttons) { const p = puxadorTok(); const sob = p && Math.hypot(e.offsetX - p.sx, e.offsetY - p.sy) < 15; if (sob) cv.style.cursor = 'nwse-resize'; else if (cv.style.cursor === 'nwse-resize') cv.style.cursor = ''; }
     if (giroArr) { // gira em volta do centro do mapa; Shift encaixa de 15 em 15°, e perto de 0/90/180/270° ele gruda
       let r = giroArr.r0 + Math.atan2(e.offsetY - giroArr.ps[1], e.offsetX - giroArr.ps[0]) - giroArr.a0; const q = Math.PI / 12, q4 = Math.PI / 2;
       if (e.shiftKey) r = Math.round(r / q) * q; else if (Math.abs(r - Math.round(r / q4) * q4) < 0.05) r = Math.round(r / q4) * q4;
@@ -573,8 +618,9 @@ function ligarMapa() {
     if (arrasto.tok) { arrasto.wx = wx; arrasto.wy = wy; if (!arrasto.moveu && Math.hypot(wx - arrasto.x0, wy - arrasto.y0) * cam.z > 8) arrasto.moveu = true; if (arrasto.moveu) pedirDesenho(); }
   });
   const fim = (e) => {
-    ponteiros.delete(e.pointerId); if (pinch) { if (ponteiros.size < 2) pinch = null; return; }
-    if (giroArr) { giroArr = null; cv.style.cursor = 'grab'; pedirDesenho(); return; }
+    ponteiros.delete(e.pointerId); if (pinch) { if (ponteiros.size < 2) { pinch = null; if (modoGiro) enviarGiro(); } return; }
+    if (giroArr) { giroArr = null; cv.style.cursor = 'grab'; enviarGiro(); pedirDesenho(); return; }
+    if (esArr) { esArr = null; cv.style.cursor = ''; fazer({ k: 'mapaAjuste', m: { esX: S.mapa.esX || 1, esY: S.mapa.esY || 1 } }); pedirDesenho(); return; }
     if (redim) { const { t, tam } = redim; redim = null; cv.style.cursor = ''; mudarTam(t, tam); pedirDesenho(); return; }
     if (regua) { if (distPes(regua.a, regua.b) > 0) mandarEfemero({ tipo: 'regua', a: regua.a, b: regua.b, cor: corMinha() }); regua = null; pedirDesenho(); return; }
     if (pincelVivo) { const s_ = pincelVivo.pts; pincelVivo = null; if (s_.length) fazer({ k: 'vivoAdd', s: s_ }); pedirDesenho(); return; }
@@ -582,14 +628,14 @@ function ligarMapa() {
     if (areaTmp) { const a = areaTmp; areaTmp = null; fazer({ k: 'areaAdd', a }); if (opc.magia) { const mg = opc.magia; opc.magia = null; setTimeout(() => mg.resolver(a), 350); ferramenta = 'mover'; montarFerramentas(); } return; }
     if (caixaSel) { // seleção em caixa: tokens cujo centro cai dentro do retângulo da tela
       const [ax, ay] = caixaSel.a, [bx, by] = caixaSel.b; caixaSel = null; const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
-      if (x1 - x0 > 4 || y1 - y0 > 4) S.tokens.forEach((t) => { if (!podeMover(t) || !tokenVisivel(t)) return; const [sx, sy] = tela(...centroTok(t)); if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) selMulti.add(t.id); });
+      if (x1 - x0 > 4 || y1 - y0 > 4) S.tokens.forEach((t) => { if (!podeArrastar(t) || !tokenVisivel(t)) return; const [sx, sy] = tela(...centroTok(t)); if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) selMulti.add(t.id); });
       if (selMulti.size) toast(`${selMulti.size} ${selMulti.size === 1 ? 'token selecionado' : 'tokens selecionados'}. Arraste um deles para mover todos.`);
       pedirDesenho(); return;
     }
     if (arrasto && arrasto.grupo) {
       if (arrasto.moveu) {
         recolherTokInfo(); const dx = (arrasto.wx - arrasto.x0) / CS, dy = (arrasto.wy - arrasto.y0) / CS; let bloq = 0;
-        [...selMulti].forEach((id) => { const t = S.tokens.find((x) => x.id === id); if (!t || !podeMover(t)) return; const [x, y] = posGrupo(t, dx, dy);
+        [...selMulti].forEach((id) => { const t = S.tokens.find((x) => x.id === id); if (!t || !podeArrastar(t)) return; const [x, y] = posGrupo(t, dx, dy);
           if (MAS && !ehMestre() && !passaTok(x, y, t.tam)) { bloq++; return; } if (x !== t.x || y !== t.y) fazer({ k: 'tokMove', id, x, y }); });
         if (bloq) toast(bloq === 1 ? 'Um token não passou: o espaço está bloqueado.' : `${bloq} tokens não passaram: o espaço está bloqueado.`);
       } else if (arrasto.sel) { if (!arrasto.novo) selMulti.delete(arrasto.tok.id); } // toque na seleção: tira o token dela
@@ -598,8 +644,9 @@ function ligarMapa() {
     }
     if (arrasto && arrasto.tok && arrasto.moveu) {
       recolherTokInfo();
-      const t = arrasto.tok; const [x, y] = posSolta(t, arrasto.wx, arrasto.wy); const cx_ = Math.round(x), cy_ = Math.round(y);
-      if (MAS && !ehMestre() && !passaTok(x, y, t.tam)) toast(casasTok(x, y, t.tam).some(([i, j]) => MAS.g[j * MAS.W + i] === 2 && !(S.portas || {})[i + ',' + j]) ? 'A porta está fechada. Toque nela para abrir.' : 'Esse espaço está bloqueado.');
+      const t = arrasto.tok; const [x, y] = posSolta(t, arrasto.wx, arrasto.wy);
+      if (!podeArrastar(t)) avisoTrava(t);
+      else if (MAS && !ehMestre() && !passaTok(x, y, t.tam)) toast(casasTok(x, y, t.tam).some(([i, j]) => MAS.g[j * MAS.W + i] === 2 && !(S.portas || {})[i + ',' + j]) ? 'A porta está fechada. Toque nela para abrir.' : 'Esse espaço está bloqueado.');
       else fazer({ k: 'tokMove', id: t.id, x, y });
     } else if (arrasto && arrasto.tok) selecionarToken(arrasto.tok.id); // toque rápido: abre o quadro
     arrasto = null; pedirDesenho();
@@ -621,6 +668,8 @@ const ICON = {
   monstro: '<path d="M12 3c4 0 7 3 7 7v6l-2 2-2-2-2 2-2-2-2 2-2-2v-6c0-4 3-7 7-7z"/><circle cx="9.5" cy="10" r="1"/><circle cx="14.5" cy="10" r="1"/>',
   centro: '<path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/>',
   selecao: '<path d="M4 4h3M10 4h4M17 4h3v3M20 10v4M20 17v3h-3M14 20h-4M7 20H4v-3M4 14v-4M4 7V4"/><path d="M10 10l7 3-3 1-1 3z"/>',
+  cadeado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  cadeadoA: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
   ima: '<path d="M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3z"/><path d="M6 7h4M14 7h4"/>',
   mapa: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
   fichas: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
@@ -657,8 +706,9 @@ function montarMesa() {
     <div id="tokInfo" class="oculto"></div>
     <div id="vazioMapa" class="oculto"></div>
     <div id="barraTok"></div>
+    <div id="esticarBar" class="oculto"><span>Arraste as alças: o canto mantém a proporção, as laterais esticam só a largura ou a altura. <b id="esInfo"></b></span><button class="btn peq" id="eOriginal">Original</button><button class="btn peq p" id="ePronto">Pronto</button></div>
     <div id="giroBar" class="oculto"><span>Arraste as alças dos cantos para girar<span class="so-pc"> · Shift gira de 15 em 15°</span><span class="so-cel"> · ou gire com dois dedos</span></span><button class="btn peq" id="gEndireitar">Endireitar</button><button class="btn peq p" id="gPronto">Pronto</button></div>
-    <div id="zoomBox"><button class="btn peq" id="zGiroE" title="Girar o mapa para a esquerda" aria-label="Girar o mapa para a esquerda">⟲</button><button class="btn peq" id="zGiro0" title="Girar livre: arraste as alças dos cantos do mapa" aria-label="Girar o mapa livremente">0°</button><button class="btn peq" id="zGiroD" title="Girar o mapa para a direita" aria-label="Girar o mapa para a direita">⟳</button><button class="btn peq" id="zMenos">−</button><button class="btn peq" id="zMais">+</button></div>
+    <div id="zoomBox"><button class="btn peq" id="zGiroE" title="Girar o mapa para a esquerda" aria-label="Girar o mapa para a esquerda">⟲</button><button class="btn peq" id="zGiro0" title="Girar livre: arraste as alças dos cantos do mapa" aria-label="Girar o mapa livremente">0°</button><button class="btn peq" id="zEsticar" title="Esticar a imagem do mapa sobre a grade" aria-label="Esticar o mapa">⬈</button><button class="btn peq" id="zGiroD" title="Girar o mapa para a direita" aria-label="Girar o mapa para a direita">⟳</button><button class="btn peq" id="zMenos">−</button><button class="btn peq" id="zMais">+</button></div>
   </main>
   <aside id="painel" class="fechado">
     <nav id="abas"></nav>
@@ -667,7 +717,7 @@ function montarMesa() {
   <nav id="navMob"></nav>`;
   cv = $('#cv'); ctx = cv.getContext('2d'); redimensionar(); ligarMapa();
   $('#zMenos').onclick = () => zoom(1 / 1.25); $('#zMais').onclick = () => zoom(1.25);
-  $('#zGiroE').onclick = () => girar(-15); $('#zGiroD').onclick = () => girar(15); $('#zGiro0').onclick = () => alternarModoGiro(); $('#gPronto').onclick = () => alternarModoGiro(false); $('#gEndireitar').onclick = () => { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); definirGiro(0); fixarCam(mw / 2, mh / 2, ps[0], ps[1]); };
+  $('#zGiroE').onclick = () => girar(-15); $('#zGiroD').onclick = () => girar(15); $('#zGiro0').onclick = () => alternarModoGiro(); $('#zEsticar').onclick = () => alternarModoEsticar(); $('#ePronto').onclick = () => alternarModoEsticar(false); $('#eOriginal').onclick = () => { fazer({ k: 'mapaAjuste', m: { esX: 1, esY: 1 } }); infoEsticar(); }; $('#gPronto').onclick = () => alternarModoGiro(false); $('#gEndireitar').onclick = () => { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); definirGiro(0); fixarCam(mw / 2, mh / 2, ps[0], ps[1]); enviarGiro(); };
   $('#btSair').onclick = sair;
   $('#btSom').onclick = () => { const m_ = Som.alternar(); $('#btSom').innerHTML = m_ ? ICO_MUDO : ICO_SOM; if (!m_) Som.clack(); };
   if ($('#btCod')) $('#btCod').onclick = copiarConvite;
@@ -685,12 +735,14 @@ function montarFerramentas() {
   let h = f.map(([n, d]) => `<button class="fb ${ferramenta === n ? 'on' : ''}" data-f="${n}">${svg(n)}<span class="dica">${d}</span></button>`).join('');
   h += '<div class="sep"></div>';
   if (ehMestre()) h += `<button class="fb ${ferramenta === 'criatura' ? 'on' : ''}" id="fbMonstro">${svg('monstro')}<span class="dica">Adicionar criatura</span></button>`;
+  if (ehMestre()) h += `<button class="fb trava ${S.trava ? 'liga' : ''}" id="fbTrava" aria-pressed="${!!S.trava}">${svg(S.trava ? 'cadeado' : 'cadeadoA')}<span class="dica">${S.trava ? 'Mesa travada: mapa e tokens dos jogadores parados. Toque para destravar' : 'Travar a mesa: mapa e tokens dos jogadores'}</span></button>`;
   h += `<button class="fb ima ${opc.ima ? "liga" : ""}" id="fbIma" aria-pressed="${opc.ima}">${svg('ima')}<span class="dica">Ímã na grade: ${opc.ima ? 'ligado (tokens presos aos quadrados)' : 'desligado (tokens soltos)'}</span></button>`;
   h += `<button class="fb" id="fbCentro">${svg('centro')}<span class="dica">Enquadrar mapa</span></button>`;
   $('#ferr').innerHTML = h;
   $$('#ferr [data-f]').forEach((b) => (b.onclick = () => { opcRecolhida = ferramenta === b.dataset.f ? !opcRecolhida : false; ferramenta = b.dataset.f; montarFerramentas(); montarOpcoes(); }));
   if ($('#fbMonstro')) $('#fbMonstro').onclick = () => { ferramenta = 'criatura'; montarFerramentas(); editarCriatura(null); };
   $('#fbCentro').onclick = centralizar;
+  if ($('#fbTrava')) $('#fbTrava').onclick = () => { const v = !S.trava; if (v) { alternarModoGiro(false); alternarModoEsticar(false); } fazer({ k: 'trava', v }); toast(v ? 'Mesa travada: o mapa não gira nem estica, e os jogadores não movem seus tokens.' : 'Mesa destravada.'); montarFerramentas(); };
   $('#fbIma').onclick = () => { opc.ima = !opc.ima; ls.set('runa_ima', opc.ima); toast(opc.ima ? 'Ímã ligado: os tokens se prendem à grade.' : 'Ímã desligado: os tokens ficam onde você soltar.'); montarFerramentas(); };
   if (ferramenta !== 'selecao' && !selMulti.size) caixaSel = null;
   montarOpcoes();
@@ -736,7 +788,7 @@ function montarOpcoes() {
     $('#oVivoL').onclick = () => confirmar('Remover todas as animações pintadas neste mapa?', () => fazer({ k: 'vivoLimpar' }), 'Limpar');
   }
   if (ferramenta === 'selecao') {
-    $('#oSelTodos').onclick = () => { S.tokens.forEach((t) => { if (podeMover(t) && tokenVisivel(t)) selMulti.add(t.id); }); toast(`${selMulti.size} ${selMulti.size === 1 ? 'token selecionado' : 'tokens selecionados'}.`); pedirDesenho(); };
+    $('#oSelTodos').onclick = () => { S.tokens.forEach((t) => { if (podeArrastar(t) && tokenVisivel(t)) selMulti.add(t.id); }); toast(`${selMulti.size} ${selMulti.size === 1 ? 'token selecionado' : 'tokens selecionados'}.`); pedirDesenho(); };
     $('#oSelLimpa').onclick = () => limparSelecao();
   }
   if (ferramenta === 'area') {
@@ -822,13 +874,15 @@ function mostrarTokInfo() {
   if (armas.length) h += `<div class="fxs-t">Armas</div><div class="ataques ti-rap">${armas.map((it) => { const a = ataqueArma(fT, it); return `<button class="atq" data-arma="${it.id}"><b>${esc(it.n)}${(it.qtd || 1) > 1 ? ' ×' + it.qtd : ''}</b><span>${sinal(a.atq)} · ${esc(a.dano)} ${esc(it.td || '')}</span></button>`; }).join('')}</div>`;
   if (fT && podeMover(t) && (fT.magias || []).length) h += `<div class="fxs-t">Magias</div><div class="mg-fic-l ti">${(fT.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l).map((m) => `<button class="mgb" data-tmg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>`;
   if (podeMover(t)) h += `<div class="fxs-t">Atacar ou lançar efeito</div><div class="fxs">${FX_LISTA.map(([k, n]) => `<button class="fxb fx-${k}" data-fx="${k}" title="${n}">${svgFx(k)}<span>${n}</span></button>`).join('')}</div>`;
-  if (podeMover(t)) h += `<div class="ti-tam"><span class="mut">Tamanho</span><button class="btn peq" id="tiTamM" aria-label="Diminuir token">−</button><b>${nomeTam(t.tam || 1)}</b><button class="btn peq" id="tiTamP" aria-label="Aumentar token">+</button></div>`;
+  if (podeArrastar(t)) h += `<div class="ti-tam"><span class="mut">Tamanho</span><button class="btn peq" id="tiTamM" aria-label="Diminuir token">−</button><b>${nomeTam(t.tam || 1)}</b><button class="btn peq" id="tiTamP" aria-label="Aumentar token">+</button></div>`;
+  if (ehMestre() && t.dono && t.dono !== eu.id) h += `<button class="btn peq ti-trava ${t.trava ? 'on' : ''}" id="tiTrava">${t.trava ? 'Destravar este token' : 'Travar este token'}</button>`;
   if (t.fichaId) h += `<button class="btn peq" id="tiFicha">Abrir ficha</button>`;
   else if (ehMestre()) h += `<div class="linha2"><button class="btn peq" id="tiEd">Editar</button><button class="btn peq x" id="tiDel">Remover</button></div>`;
   if (ehCelular()) h += `<button class="ti-mais" id="tiMais">${tiExpandido ? 'Menos ▾' : 'Mais ações ▴'}</button>`;
   box.innerHTML = h; box.classList.toggle('compacto', ehCelular() && !tiExpandido); box.classList.remove('oculto'); posicionarTokInfo(box); arrastavel(box);
   if ($('#tiMais')) $('#tiMais').onclick = () => { tiExpandido = !tiExpandido; mostrarTokInfo(); };
   $('#tiX').onclick = () => selecionarToken(null);
+  if ($('#tiTrava')) $('#tiTrava').onclick = () => { const v = !t.trava; fazer({ k: 'tokSet', t: { id: t.id, trava: v } }); toast(v ? `${t.nome || 'Token'} travado: o jogador não consegue movê-lo.` : `${t.nome || 'Token'} destravado.`); mostrarTokInfo(); };
   if ($('#tiTamM')) { const passo = (d) => { const v = t.tam || 1; const ls_ = TAM_TOK.map((x) => x[0]); const n = d > 0 ? ls_.find((x) => x > v + 0.01) : [...ls_].reverse().find((x) => x < v - 0.01); if (n === undefined) return toast(d > 0 ? 'Esse já é o maior tamanho dos botões. Use o puxador no canto do token para ir além.' : 'Esse já é o menor tamanho.'); mudarTam(t, n); };
     $('#tiTamM').onclick = () => passo(-1); $('#tiTamP').onclick = () => passo(1); }
   $$('[data-pv]', box).forEach((bt) => (bt.onclick = () => ajustarPV(t, +bt.dataset.pv)));
@@ -1142,7 +1196,11 @@ function atualizarTudo(k) {
     if ($('#vzImg')) { $$('[data-pronto]', vz).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto))); $$('[data-tema]', vz).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; novoMapa(); })); $('#vzImg').onclick = escolherImagem; $('#vzBranco').onclick = () => fazer({ k: 'mapa', m: { tipo: 'branco', cols: 30, rows: 20 } }) || centralizar(); }
     if ($('#vzFicha')) $('#vzFicha').onclick = () => { abrirAba('fichas'); novaFicha(); };
   } else vz.classList.add('oculto');
-  if (k === 'mapa' || k === 'snap' || k === 'tudo') { if (k !== 'snap' || !cam.ajustada) setTimeout(() => { endireitarCam(); centralizar(); }, 30); montarOpcoes(); }
+  if (k === 'mapa' || k === 'snap' || k === 'tudo') { if (k !== 'snap' || !cam.ajustada) setTimeout(() => { endireitarCam(); if (S.mapa.giro) definirGiro(S.mapa.giro); centralizar(); }, 30); montarOpcoes(); }
+  if (k === 'mapaAjuste') { if (!ehMestre() || (!modoGiro && Math.abs((S.mapa.giro || 0) - cam.r) > 1e-4)) aplicarGiroMesa(); infoEsticar(); }
+  if (k === 'trava' || k === 'tudo') { if (S.trava) { alternarModoGiro(false); alternarModoEsticar(false); } montarFerramentas(); if (tokSel) mostrarTokInfo(); }
+  $$('#zGiroE,#zGiro0,#zGiroD,#zEsticar').forEach((b) => b.classList.toggle('oculto', !ehMestre()));
+  if (S.mapa.tipo !== 'imagem' && modoEsticar) alternarModoEsticar(false);
   if (k === 'nevoaAtiva' && $('#oNevAt')) $('#oNevAt').checked = S.nevoa.ativa;
   if (tokSel && !S.tokens.some((t) => t.id === tokSel)) tokSel = null;
   mostrarTokInfo(); atualizarVez(); montarBarraTok(); pedirDesenho();
@@ -1599,7 +1657,7 @@ function sair() { rede.parar(); clearInterval(helloT); clearInterval(hbT); MESA 
 setInterval(() => { if (MESA && S && MESA.papel === 'jogador' && sincronizado) { const rec = ls.get('runa_recentes', []); const r = rec.find((x) => x.codigo === MESA.codigo); if (r && r.nome !== S.nome) { r.nome = S.nome; ls.set('runa_recentes', rec); } } }, 4000);
 
 document.addEventListener('pointerdown', () => Som.destravar(), { once: true });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modoGiro) { alternarModoGiro(false); return; } if (e.key === 'Escape' && alvoModo) { cancelarAlvo(); toast('Ataque cancelado.'); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modoGiro) { alternarModoGiro(false); return; } if (e.key === 'Escape' && modoEsticar) { alternarModoEsticar(false); return; } if (e.key === 'Escape' && alvoModo) { cancelarAlvo(); toast('Ataque cancelado.'); } });
 /* ===================== versão nova ===================== */
 // o build grava a versão em /versao.json; se mudar, aparece "Nova versão · Atualizar" ao lado do "Ao vivo"
 let versaoNova = false;

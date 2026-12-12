@@ -494,12 +494,17 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 .fb.ima.liga{box-shadow:inset 0 0 0 2px #3FD6C6}.fb.ima.liga svg{stroke:#3FD6C6}.fb.ima:not(.liga) svg{opacity:.5}
 #zoomBox #zGiro0{min-width:44px;color:var(--ouro,#FFC857)}
 @media (max-width:760px){.atr-m input{font-size:16px}}
+#zoomBox #zEsticar.on{background:#FFC857;color:#3a2600;border-color:#FFC857}
 #zoomBox #zGiro0.on{background:#3FD6C6;color:#06221F;border-color:#3FD6C6}
-#giroBar{position:absolute;right:12px;bottom:58px;z-index:3;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:min(560px,calc(100% - 100px));padding:8px 10px;border-radius:12px;background:rgba(8,28,34,.92);border:1px solid rgba(63,214,198,.5);font-size:13px;color:#cfe3e6}
-#giroBar>span{flex:1 1 200px}
+#giroBar,#esticarBar{position:absolute;right:12px;bottom:58px;z-index:3;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:min(560px,calc(100% - 100px));padding:8px 10px;border-radius:12px;background:rgba(8,28,34,.92);border:1px solid rgba(63,214,198,.5);font-size:13px;color:#cfe3e6}
+#giroBar>span,#esticarBar>span{flex:1 1 200px}
+#esticarBar{border-color:rgba(255,200,87,.55)}
+#esticarBar b{color:#FFC857;font-weight:600;white-space:nowrap}
+.fb.trava.liga{box-shadow:inset 0 0 0 2px #FFC857}.fb.trava.liga svg{stroke:#FFC857}
+.ti-trava.on{border-color:#FFC857;color:#FFC857}
 #giroBar .so-cel{display:none}
 @media (hover:none){#giroBar .so-pc{display:none}#giroBar .so-cel{display:inline}}
-@media (max-width:760px){#giroBar{right:8px;bottom:54px;left:80px;max-width:none;flex-wrap:nowrap;font-size:12px;padding:6px 8px;gap:6px}#giroBar>span{flex:1 1 0;min-width:0}}
+@media (max-width:760px){#esticarBar{right:8px;bottom:54px;left:80px;max-width:none;font-size:12px;padding:6px 8px;gap:6px}#giroBar{right:8px;bottom:54px;left:80px;max-width:none;flex-wrap:nowrap;font-size:12px;padding:6px 8px;gap:6px}#giroBar>span{flex:1 1 0;min-width:0}}
 /* tamanho do token */
 .ti-tam{display:flex;align-items:center;gap:8px;margin:4px 0}
 .ti-tam b{min-width:92px;text-align:center;color:var(--ouro,#FFC857);font-size:13px}
