@@ -179,7 +179,7 @@ function salvar() {
 const rede = {
   modo: 'local', canal: null, bc: null, ok: false, ultimoMestre: 0, imgPartes: {},
   async iniciar(codigo) {
-    this.parar(); if (MESA.solo) { this.modo = 'solo'; this.ok = true; marcarConexao(); return; }
+    this.parar(); this.desde = Date.now(); if (MESA.solo) { this.modo = 'solo'; this.ok = true; marcarConexao(); return; }
     let cfg = window.RUNA_CFG || null;
     if (!cfg && !window.RUNA_PREVIA) { try { const r = await fetch('/api/config', { cache: 'no-store' }); if (r.ok) cfg = await r.json(); } catch {} }
     if (cfg && cfg.supabaseUrl && cfg.supabaseAnonKey) {
@@ -255,7 +255,7 @@ function marcarConexao() {
   let txt = 'Solo'; let off = false;
   if (rede.modo === 'online') { txt = rede.ok ? 'Ao vivo' : 'Conectando…'; off = !rede.ok; }
   else if (rede.modo === 'local') txt = 'Modo local';
-  if (!ehMestre() && rede.modo !== 'solo') { if (!sincronizado) { txt = 'Aguardando o mestre…'; off = true; } else if (Date.now() - rede.ultimoMestre > 25000) { txt = 'Mestre ausente'; off = true; } }
+  if (!ehMestre() && rede.modo !== 'solo') { if (!sincronizado) { txt = 'Aguardando o mestre…'; off = true; const a = $('#vzAguarda'); if (a && rede.ok && Date.now() - (rede.desde || Date.now()) > 15000) a.innerHTML = `Nenhum mestre respondeu na mesa <b>${esc(MESA.codigo)}</b>. Confira se o código está certo e se o mestre está com essa mesa aberta. Assim que ele abrir, o mapa aparece aqui sozinho.`; } else if (Date.now() - rede.ultimoMestre > 25000) { txt = 'Mestre ausente'; off = true; } }
   el.classList.toggle('off', off); el.querySelector('span').textContent = txt;
 }
 setInterval(marcarConexao, 5000);
@@ -724,6 +724,11 @@ function montarMesa() {
   montarFerramentas(); montarAbas(); atualizarTudo('tudo'); marcarConexao();
   if (window.innerWidth > 900) $('#painel').classList.remove('fechado');
 }
+// aceita o código digitado, o link ou o convite inteiro colado ("Entre na minha mesa... #ABC123 (código ABC123)")
+function extrairCodigo(txt) {
+  const t = String(txt || ''); const m = t.match(/#([A-Za-z0-9]{6})\b/) || t.match(/c[oó]digo\s*:?\s*([A-Za-z0-9]{6})\b/i);
+  if (m) return m[1].toUpperCase(); return t.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6);
+}
 function copiarConvite() {
   const url = location.origin + location.pathname + '#' + MESA.codigo;
   const txt = `Entre na minha mesa no Runa: ${url} (código ${MESA.codigo})`;
@@ -1191,7 +1196,7 @@ function atualizarTudo(k) {
   $('#nomeMesa').textContent = S.nome;
   const vz = $('#vazioMapa');
   if (S.mapa.tipo === 'vazio') {
-    vz.innerHTML = ehMestre() ? `<div class="cx"><h3>Escolha o cenário da aventura</h3><p class="mut">Gere um mapa novo, envie a imagem de um mapa seu ou comece com uma grade em branco.</p><label>Mapas pintados e animados</label>${cartoesProntos(null)}<label style="margin-top:12px">Gerar um cenário</label>${cartoesTema(null)}<div class="linha2"><button class="btn" id="vzImg">Enviar imagem</button><button class="btn" id="vzBranco">Grade em branco</button></div></div>` : `<div class="cx"><h3>Aguardando o mapa</h3><p class="mut">${sincronizado ? 'O mestre ainda está preparando a cena. Enquanto isso, crie a sua ficha.' : 'Conectando à mesa do mestre… Ele precisa estar com a mesa aberta.'}</p>${sincronizado ? '<button class="btn p" id="vzFicha">Criar minha ficha</button>' : ''}</div>`;
+    vz.innerHTML = ehMestre() ? `<div class="cx"><h3>Escolha o cenário da aventura</h3><p class="mut">Gere um mapa novo, envie a imagem de um mapa seu ou comece com uma grade em branco.</p><label>Mapas pintados e animados</label>${cartoesProntos(null)}<label style="margin-top:12px">Gerar um cenário</label>${cartoesTema(null)}<div class="linha2"><button class="btn" id="vzImg">Enviar imagem</button><button class="btn" id="vzBranco">Grade em branco</button></div></div>` : `<div class="cx"><h3>Aguardando o mapa</h3><p class="mut" id="vzAguarda">${sincronizado ? 'O mestre ainda está preparando a cena. Enquanto isso, crie a sua ficha.' : 'Conectando à mesa do mestre… Ele precisa estar com a mesa aberta.'}</p>${sincronizado ? '<button class="btn p" id="vzFicha">Criar minha ficha</button>' : ''}</div>`;
     vz.classList.remove('oculto');
     if ($('#vzImg')) { $$('[data-pronto]', vz).forEach((b) => (b.onclick = () => usarPronto(b.dataset.pronto))); $$('[data-tema]', vz).forEach((b) => (b.onclick = () => { temaSel = b.dataset.tema; novoMapa(); })); $('#vzImg').onclick = escolherImagem; $('#vzBranco').onclick = () => fazer({ k: 'mapa', m: { tipo: 'branco', cols: 30, rows: 20 } }) || centralizar(); }
     if ($('#vzFicha')) $('#vzFicha').onclick = () => { abrirAba('fichas'); novaFicha(); };
@@ -1622,9 +1627,9 @@ function telaEntrada() {
       <div><label>Seu nome</label><input id="eNome" value="${esc(eu.nome)}" placeholder="Como o grupo te chama"></div>
       <div><label>Criar mesa como mestre</label><div class="linha2"><input id="eMesa" placeholder="Nome da aventura"><button class="btn p" id="eCriar" style="flex:none">Criar</button></div><small class="ent-lic">${Licenca.valida() ? 'Licença de mestre ativa' : 'Licença de mestre: R$ 39,90 por ano · jogadores entram de graça'}</small></div>
       <div class="ou">ou</div>
-      <div><label>Entrar com código</label><div class="linha2"><input id="eCod" value="${esc(codHash)}" placeholder="ABC123" maxlength="6" style="text-transform:uppercase;letter-spacing:.14em;font-weight:800"><button class="btn t" id="eEntrar" style="flex:none">Entrar</button></div></div>
+      <div><label>Entrar com código</label><div class="linha2"><input id="eCod" value="${esc(codHash)}" placeholder="ABC123" autocomplete="off" style="text-transform:uppercase;letter-spacing:.14em;font-weight:800"><button class="btn t" id="eEntrar" style="flex:none">Entrar</button></div></div>
       <button class="btn" id="eSolo">Jogar sozinho neste aparelho</button>
-      ${rec.length ? `<div><label>Mesas recentes</label><div class="recentes">${rec.slice(0, 5).map((r) => `<button data-r="${esc(r.codigo)}" data-p="${r.papel}" data-s="${r.solo ? 1 : 0}"><span>${esc(r.nome)}</span><small>${r.solo ? 'solo' : r.papel === 'mestre' ? 'mestre · ' + esc(r.codigo) : 'jogador · ' + esc(r.codigo)}</small></button>`).join('')}</div></div>` : ''}
+      ${rec.length ? `<div><label>Mesas recentes</label><div class="recentes">${rec.slice(0, 5).map((r) => `<button data-r="${esc(r.codigo)}" data-p="${r.papel}" data-s="${r.solo ? 1 : 0}"><span>${esc(r.nome === 'Conectando…' ? 'Mesa ' + r.codigo : r.nome)}</span><small>${r.solo ? 'solo' : r.papel === 'mestre' ? 'mestre · ' + esc(r.codigo) : 'jogador · ' + esc(r.codigo)}</small></button>`).join('')}</div></div>` : ''}
     </div></div>`;
   const nome = () => { const n = $('#eNome').value.trim(); if (!n) { toast('Digite o seu nome.'); $('#eNome').focus(); return null; } eu.nome = n; const g = ls.get('runa_eu', {}); g.nome = n; ls.set('runa_eu', { ...g, nome: n, id: g.id || eu.id }); return n; };
   $('#eCriar').onclick = () => { if (!nome()) return; const nm = $('#eMesa').value.trim() || 'Nova aventura'; Licenca.exigir(() => { const cod = gerarCodigo(); S = estadoVazio(nm, cod); entrar({ codigo: cod, papel: 'mestre' }); }); };
@@ -1633,6 +1638,7 @@ function telaEntrada() {
   $('#eAbertura').onclick = () => abertura(() => { const n = $('#eNome'); if (n) n.focus(); });
   $('#eMesa').onkeydown = (e) => { if (e.key === 'Enter') $('#eCriar').click(); };
   $('#eCod').onkeydown = (e) => { if (e.key === 'Enter') $('#eEntrar').click(); };
+  $('#eCod').oninput = (e) => { const v = e.target.value; const c = extrairCodigo(v); if (c !== v) e.target.value = c; };
   $$('[data-r]').forEach((b) => (b.onclick = () => {
     if (!nome()) return; const cod = b.dataset.r, papel = b.dataset.p, solo = b.dataset.s === '1';
     if (papel === 'mestre') { const s = ls.get('runa_mesa_' + cod, null); if (!s) return toast('Esta mesa não está mais salva neste aparelho.'); const ir = () => { S = s; entrar({ codigo: cod, papel, solo }); }; if (solo) ir(); else Licenca.exigir(ir); }
@@ -1647,7 +1653,8 @@ function entrar(m) {
     if (im && S.mapa.tipo === 'imagem' && im.ver === S.mapa.imgVer) carregarImagemMapa(im.d, false);
     prepararMapa(); salvar();
   } else { S = estadoVazio('Conectando…', m.codigo); S.mestre = '?'; }
-  const rec = ls.get('runa_recentes', []).filter((r) => r.codigo !== m.codigo); rec.unshift({ codigo: m.codigo, nome: S.nome, papel: m.papel, solo: !!m.solo, ts: Date.now() }); ls.set('runa_recentes', rec.slice(0, 8));
+  const rec0 = ls.get('runa_recentes', []); const ant = rec0.find((r) => r.codigo === m.codigo); const nomeRec = S.nome === 'Conectando…' ? (ant && ant.nome && ant.nome !== 'Conectando…' ? ant.nome : 'Mesa ' + m.codigo) : S.nome;
+  const rec = rec0.filter((r) => r.codigo !== m.codigo); rec.unshift({ codigo: m.codigo, nome: nomeRec, papel: m.papel, solo: !!m.solo, ts: Date.now() }); ls.set('runa_recentes', rec.slice(0, 8));
   history.replaceState(null, '', location.pathname + (m.solo ? '' : '#' + m.codigo));
   montarMesa(); rede.iniciar(m.codigo);
   if (m.papel === 'jogador') abrirAba('fichas');
