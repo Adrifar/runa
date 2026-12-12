@@ -500,3 +500,7 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
 #giroBar .so-cel{display:none}
 @media (hover:none){#giroBar .so-pc{display:none}#giroBar .so-cel{display:inline}}
 @media (max-width:760px){#giroBar{right:8px;bottom:54px;left:80px;max-width:none;flex-wrap:nowrap;font-size:12px;padding:6px 8px;gap:6px}#giroBar>span{flex:1 1 0;min-width:0}}
+/* tamanho do token */
+.ti-tam{display:flex;align-items:center;gap:8px;margin:4px 0}
+.ti-tam b{min-width:92px;text-align:center;color:var(--ouro,#FFC857);font-size:13px}
+.ti-tam .btn{min-width:34px}

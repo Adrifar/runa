@@ -85,6 +85,7 @@ function permitido(op, de) {
   if (de === S.mestre) return true;
   switch (op.k) {
     case 'tokMove': { const t = S.tokens.find((x) => x.id === op.id); return t && t.dono === de; }
+    case 'tokTam': { const t = S.tokens.find((x) => x.id === op.id); return t && t.dono === de; }
     case 'ficha': { const f = S.fichas[op.f.id]; return op.f.dono === de && (!f || f.dono === de); }
     case 'fichaDel': { const f = S.fichas[op.id]; return f && f.dono === de; }
     case 'roll': return op.e && op.e.quemId === de;
@@ -101,6 +102,7 @@ function aplicar(op) {
   const m = S;
   switch (op.k) {
     case 'tokMove': { const t = m.tokens.find((x) => x.id === op.id); if (t) { t.x = op.x; t.y = op.y; if (t.pj) autoRevelar(t); } break; }
+    case 'tokTam': { const t = m.tokens.find((x) => x.id === op.id); if (t) { t.tam = clamp(+op.tam || 1, 0.3, 8); if (op.x !== undefined) { t.x = op.x; t.y = op.y; } } break; }
     case 'tokSet': { const i = m.tokens.findIndex((x) => x.id === op.t.id); if (i >= 0) { const ant = m.tokens[i].pv; m.tokens[i] = { ...m.tokens[i], ...op.t }; reagirPV(m.tokens[i], ant); } else { m.tokens.push(op.t); somEntrada(op.t); } break; }
     case 'tokDel': m.tokens = m.tokens.filter((x) => x.id !== op.id); m.ini.lista = m.ini.lista.filter((x) => x.tokId !== op.id); break;
     case 'ficha': {
@@ -143,7 +145,7 @@ function reagirPV(t, ant) {
 }
 function autoRevelar(t) {
   if (!S.nevoa.ativa || S.nevoa.auto === false || !MAS) return;
-  const tx = Math.round(t.x), ty = Math.round(t.y); const sala = MAS.salas.find((s) => tx >= s.x && tx < s.x + s.w && ty >= s.y && ty < s.y + s.h);
+  const tm_ = t.tam || 1, tx = Math.floor(t.x + tm_ / 2), ty = Math.floor(t.y + tm_ / 2); const sala = MAS.salas.find((s) => tx >= s.x && tx < s.x + s.w && ty >= s.y && ty < s.y + s.h);
   if (sala) { for (let y = sala.y - 1; y <= sala.y + sala.h; y++) for (let x = sala.x - 1; x <= sala.x + sala.w; x++) S.nevoa.rev[x + ',' + y] = 1; return; }
   const R_ = MAS.tema === 'cripta' || MAS.tema === 'templo' ? 2 : 4; for (let y = ty - R_; y <= ty + R_; y++) for (let x = tx - R_; x <= tx + R_; x++) if (x >= 0 && y >= 0 && x < MAS.W && y < MAS.H) S.nevoa.rev[x + ',' + y] = 1;
 }
@@ -404,11 +406,12 @@ function desenhar(tq) {
   ctx.restore();
   if (caixaSel) { const [ax, ay] = caixaSel.a, [bx, by] = caixaSel.b; ctx.save(); ctx.fillStyle = 'rgba(255,200,87,.12)'; ctx.strokeStyle = '#FFC857'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)); ctx.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)); ctx.restore(); }
   if (modoGiro) desenharAlcasGiro();
+  if (!modoGiro) desenharPuxador();
 }
 function desenharToken(t, vez, livre) {
   const agora = performance.now(); const fase = (t.id.charCodeAt(t.id.length - 1) || 0) * 0.7; const caido = t.pvMax > 0 && t.pv <= 0;
   const est = livre ? null : Efeitos.estadoToken(t.id); const resp = livre || caido ? 1 : 1 + (t.pj ? 0.015 : 0.035) * Math.sin(agora / (t.pj ? 900 : 520) + fase);
-  const tam = t.tam || 1, r = CS * tam * 0.43 * resp, cx = (t.x + tam / 2) * CS + (est ? est.dx : 0), cy = (t.y + tam / 2) * CS; const cor = t.cor || corDe(t);
+  const tam = redim && redim.t.id === t.id ? redim.tam : t.tam || 1, r = CS * tam * 0.43 * resp, cx = (t.x + tam / 2) * CS + (est ? est.dx : 0), cy = (t.y + tam / 2) * CS; const cor = t.cor || corDe(t);
   if (!t.pj && !caido && !livre) { const a = 0.18 + 0.14 * Math.sin(agora / 520 + fase); const g = ctx.createRadialGradient(cx, cy, r * 0.8, cx, cy, r + 14); g.addColorStop(0, hexA(cor.length === 7 ? cor : '#FF4D6D', a)); g.addColorStop(1, hexA(cor.length === 7 ? cor : '#FF4D6D', 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r + 14, 0, 7); ctx.fill(); }
   if (vez) { const pul = 0.4 + 0.3 * Math.sin(agora / 260); const g = ctx.createRadialGradient(cx, cy, r, cx, cy, r + 24); g.addColorStop(0, `rgba(255,200,87,${pul})`); g.addColorStop(1, 'rgba(255,200,87,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r + 22, 0, 7); ctx.fill(); }
   ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.ellipse(cx + 3, cy + 5, r, r * 0.92, 0, 0, 7); ctx.fill();
@@ -479,6 +482,27 @@ function tokenEm(wx, wy) {
   return null;
 }
 function passa(x, y) { if (!MAS) return true; const v = MAS.g[y * MAS.W + x]; if (v === 2) return !!(S.portas || {})[x + ',' + y]; return andavel(v); }
+// todas as casas que um token ocupa (um token grande não atravessa parede pela quina)
+function casasTok(x, y, tam) { tam = tam || 1; if (tam < 1) return [[Math.floor(x + tam / 2), Math.floor(y + tam / 2)]]; const r = []; for (let j = Math.floor(y + 0.01); j < Math.ceil(y + tam - 0.01); j++) for (let i = Math.floor(x + 0.01); i < Math.ceil(x + tam - 0.01); i++) r.push([i, j]); return r; }
+function passaTok(x, y, tam) { return casasTok(x, y, tam).every(([i, j]) => i >= 0 && j >= 0 && (!MAS || (i < MAS.W && j < MAS.H)) && passa(i, j)); }
+// tamanhos com nome (em quadrados); o puxador permite tamanhos livres
+const TAM_TOK = [[0.5, 'Miúdo'], [1, 'Médio'], [2, 'Grande'], [3, 'Enorme'], [4, 'Imenso']];
+const nomeTam = (v) => { const a = TAM_TOK.find((x) => Math.abs(x[0] - v) < 0.01); return a ? a[1] : String(Math.round(v * 10) / 10).replace('.', ',') + ' quadrados'; };
+function mudarTam(t, tam) {
+  tam = clamp(Math.round(tam * 100) / 100, 0.3, 8); if (Math.abs(tam - (t.tam || 1)) < 0.001) return;
+  const cx = t.x + (t.tam || 1) / 2, cy = t.y + (t.tam || 1) / 2; // cresce a partir do canto de cima, mas sem sair do mapa
+  let x = clamp(t.x, 0, Math.max(0, S.mapa.cols - tam)), y = clamp(t.y, 0, Math.max(0, S.mapa.rows - tam)); void cx; void cy;
+  fazer({ k: 'tokTam', id: t.id, tam, x, y });
+}
+let redim = null; // puxador de tamanho em uso
+function puxadorTok() { const t = tokSel && S.tokens.find((x) => x.id === tokSel); if (!t || !podeMover(t) || !tokenVisivel(t)) return null; const tam = redim && redim.t.id === t.id ? redim.tam : t.tam || 1; const [sx, sy] = tela((t.x + tam) * CS, (t.y + tam) * CS); return { t, sx, sy }; }
+function desenharPuxador() {
+  const p = puxadorTok(); if (!p) return; const { sx, sy } = p; ctx.save(); const r = ehCelular() ? 13 : 10;
+  ctx.fillStyle = redim ? '#FFC857' : 'rgba(8,28,34,.92)'; ctx.strokeStyle = '#FFC857'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = redim ? '#3a2600' : '#FFC857'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(sx - 4, sy + 4); ctx.lineTo(sx + 4, sy - 4); ctx.moveTo(sx + 4, sy - 4); ctx.lineTo(sx + 4, sy); ctx.moveTo(sx + 4, sy - 4); ctx.lineTo(sx, sy - 4); ctx.moveTo(sx - 4, sy + 4); ctx.lineTo(sx - 4, sy); ctx.moveTo(sx - 4, sy + 4); ctx.lineTo(sx, sy + 4); ctx.stroke();
+  if (redim) { ctx.font = '600 12px system-ui, sans-serif'; const txt = nomeTam(redim.tam); const w = ctx.measureText(txt).width + 14; ctx.fillStyle = 'rgba(8,28,34,.92)'; ctx.fillRect(sx + 14, sy - 11, w, 22); ctx.fillStyle = '#FFC857'; ctx.fillText(txt, sx + 21, sy + 4); }
+  ctx.restore();
+}
 function podeMover(t) { return ehMestre() || t.dono === eu.id; }
 function addVivo(wx, wy) {
   const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const r = opc.vivoTam * CS * 0.5; const ult = pincelVivo.pts[pincelVivo.pts.length - 1];
@@ -495,6 +519,7 @@ function ligarMapa() {
     cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z, c: mundo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), ang: Math.atan2(b[1] - a[1], b[0] - a[0]), r: cam.r }; giroArr = null; arrasto = null; regua = null; pincel = null; areaTmp = null; caixaSel = null; return; }
     if (!S || S.mapa.tipo === 'vazio') return;
+    if (!modoGiro && S.mapa.tipo !== 'vazio') { const p = puxadorTok(); if (p && Math.hypot(e.offsetX - p.sx, e.offsetY - p.sy) < (ehCelular() ? 22 : 15)) { redim = { t: p.t, tam: p.t.tam || 1 }; cv.style.cursor = 'nwse-resize'; pedirDesenho(); return; } }
     if (modoGiro && S.mapa.tipo !== 'vazio') { const i = alcaEm(e.offsetX, e.offsetY); if (i >= 0) { const mw = S.mapa.cols * CS, mh = S.mapa.rows * CS; const ps = tela(mw / 2, mh / 2); giroArr = { i, piv: [mw / 2, mh / 2], ps, a0: Math.atan2(e.offsetY - ps[1], e.offsetX - ps[0]), r0: cam.r }; cv.style.cursor = 'grabbing'; pedirDesenho(); return; } }
     if (ehCelular() && ['regua', 'area', 'nevoa', 'vivo'].includes(ferramenta) && !opcRecolhida) { opcRecolhida = true; $('#opcFerr').classList.add('recolhida'); }
     const [wx, wy] = mundo(e.offsetX, e.offsetY);
@@ -525,6 +550,12 @@ function ligarMapa() {
   cv.addEventListener('pointermove', (e) => {
     if (!ponteiros.has(e.pointerId)) return; ponteiros.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (pinch && ponteiros.size === 2) { const [a, b] = [...ponteiros.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); cam.z = clamp(pinch.z * d / pinch.d, 0.2, 3); if (modoGiro) definirGiro(pinch.r + Math.atan2(b[1] - a[1], b[0] - a[0]) - pinch.ang); const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; fixarCam(pinch.c[0], pinch.c[1], mx, my); pedirDesenho(); return; }
+    if (redim) { // puxador: o tamanho segue o ponteiro, preso ao canto de cima do token
+      const [wx_, wy_] = mundo(e.offsetX, e.offsetY); const t = redim.t; let v = Math.max(wx_ / CS - t.x, wy_ / CS - t.y);
+      if (opc.ima) v = v < 0.75 ? 0.5 : Math.round(v); else v = Math.round(v * 10) / 10;
+      redim.tam = clamp(v, opc.ima ? 0.5 : 0.3, Math.min(8, S.mapa.cols - t.x, S.mapa.rows - t.y)); pedirDesenho(); return;
+    }
+    if (!modoGiro && !e.buttons) { const p = puxadorTok(); const sob = p && Math.hypot(e.offsetX - p.sx, e.offsetY - p.sy) < 15; if (sob) cv.style.cursor = 'nwse-resize'; else if (cv.style.cursor === 'nwse-resize') cv.style.cursor = ''; }
     if (giroArr) { // gira em volta do centro do mapa; Shift encaixa de 15 em 15°, e perto de 0/90/180/270° ele gruda
       let r = giroArr.r0 + Math.atan2(e.offsetY - giroArr.ps[1], e.offsetX - giroArr.ps[0]) - giroArr.a0; const q = Math.PI / 12, q4 = Math.PI / 2;
       if (e.shiftKey) r = Math.round(r / q) * q; else if (Math.abs(r - Math.round(r / q4) * q4) < 0.05) r = Math.round(r / q4) * q4;
@@ -544,6 +575,7 @@ function ligarMapa() {
   const fim = (e) => {
     ponteiros.delete(e.pointerId); if (pinch) { if (ponteiros.size < 2) pinch = null; return; }
     if (giroArr) { giroArr = null; cv.style.cursor = 'grab'; pedirDesenho(); return; }
+    if (redim) { const { t, tam } = redim; redim = null; cv.style.cursor = ''; mudarTam(t, tam); pedirDesenho(); return; }
     if (regua) { if (distPes(regua.a, regua.b) > 0) mandarEfemero({ tipo: 'regua', a: regua.a, b: regua.b, cor: corMinha() }); regua = null; pedirDesenho(); return; }
     if (pincelVivo) { const s_ = pincelVivo.pts; pincelVivo = null; if (s_.length) fazer({ k: 'vivoAdd', s: s_ }); pedirDesenho(); return; }
     if (pincel) { const cells = [...pincel.cells]; const on = pincel.on; pincel = null; if (cells.length) fazer({ k: 'nevoa', cells, on }); return; }
@@ -558,7 +590,7 @@ function ligarMapa() {
       if (arrasto.moveu) {
         recolherTokInfo(); const dx = (arrasto.wx - arrasto.x0) / CS, dy = (arrasto.wy - arrasto.y0) / CS; let bloq = 0;
         [...selMulti].forEach((id) => { const t = S.tokens.find((x) => x.id === id); if (!t || !podeMover(t)) return; const [x, y] = posGrupo(t, dx, dy);
-          if (MAS && !ehMestre() && !passa(Math.round(x), Math.round(y))) { bloq++; return; } if (x !== t.x || y !== t.y) fazer({ k: 'tokMove', id, x, y }); });
+          if (MAS && !ehMestre() && !passaTok(x, y, t.tam)) { bloq++; return; } if (x !== t.x || y !== t.y) fazer({ k: 'tokMove', id, x, y }); });
         if (bloq) toast(bloq === 1 ? 'Um token não passou: o espaço está bloqueado.' : `${bloq} tokens não passaram: o espaço está bloqueado.`);
       } else if (arrasto.sel) { if (!arrasto.novo) selMulti.delete(arrasto.tok.id); } // toque na seleção: tira o token dela
       else selecionarToken(arrasto.tok.id);
@@ -567,7 +599,7 @@ function ligarMapa() {
     if (arrasto && arrasto.tok && arrasto.moveu) {
       recolherTokInfo();
       const t = arrasto.tok; const [x, y] = posSolta(t, arrasto.wx, arrasto.wy); const cx_ = Math.round(x), cy_ = Math.round(y);
-      if (MAS && !ehMestre() && !passa(cx_, cy_)) toast(MAS.g[cy_ * MAS.W + cx_] === 2 ? 'A porta está fechada. Toque nela para abrir.' : 'Esse espaço está bloqueado.');
+      if (MAS && !ehMestre() && !passaTok(x, y, t.tam)) toast(casasTok(x, y, t.tam).some(([i, j]) => MAS.g[j * MAS.W + i] === 2 && !(S.portas || {})[i + ',' + j]) ? 'A porta está fechada. Toque nela para abrir.' : 'Esse espaço está bloqueado.');
       else fazer({ k: 'tokMove', id: t.id, x, y });
     } else if (arrasto && arrasto.tok) selecionarToken(arrasto.tok.id); // toque rápido: abre o quadro
     arrasto = null; pedirDesenho();
@@ -790,12 +822,15 @@ function mostrarTokInfo() {
   if (armas.length) h += `<div class="fxs-t">Armas</div><div class="ataques ti-rap">${armas.map((it) => { const a = ataqueArma(fT, it); return `<button class="atq" data-arma="${it.id}"><b>${esc(it.n)}${(it.qtd || 1) > 1 ? ' ×' + it.qtd : ''}</b><span>${sinal(a.atq)} · ${esc(a.dano)} ${esc(it.td || '')}</span></button>`; }).join('')}</div>`;
   if (fT && podeMover(t) && (fT.magias || []).length) h += `<div class="fxs-t">Magias</div><div class="mg-fic-l ti">${(fT.magias || []).map(magiaPor).filter(Boolean).sort((a, b) => a.l - b.l).map((m) => `<button class="mgb" data-tmg="${m.i}" style="--esc:${COR_DANO[m.dt] || (m.cura ? '#3FD8A8' : '#C9D6DF')}">${svgFx(fxMagia(m))}<span>${esc(m.n)}</span><small>${m.l ? m.l + 'º' : 'T'}</small></button>`).join('')}</div>`;
   if (podeMover(t)) h += `<div class="fxs-t">Atacar ou lançar efeito</div><div class="fxs">${FX_LISTA.map(([k, n]) => `<button class="fxb fx-${k}" data-fx="${k}" title="${n}">${svgFx(k)}<span>${n}</span></button>`).join('')}</div>`;
+  if (podeMover(t)) h += `<div class="ti-tam"><span class="mut">Tamanho</span><button class="btn peq" id="tiTamM" aria-label="Diminuir token">−</button><b>${nomeTam(t.tam || 1)}</b><button class="btn peq" id="tiTamP" aria-label="Aumentar token">+</button></div>`;
   if (t.fichaId) h += `<button class="btn peq" id="tiFicha">Abrir ficha</button>`;
   else if (ehMestre()) h += `<div class="linha2"><button class="btn peq" id="tiEd">Editar</button><button class="btn peq x" id="tiDel">Remover</button></div>`;
   if (ehCelular()) h += `<button class="ti-mais" id="tiMais">${tiExpandido ? 'Menos ▾' : 'Mais ações ▴'}</button>`;
   box.innerHTML = h; box.classList.toggle('compacto', ehCelular() && !tiExpandido); box.classList.remove('oculto'); posicionarTokInfo(box); arrastavel(box);
   if ($('#tiMais')) $('#tiMais').onclick = () => { tiExpandido = !tiExpandido; mostrarTokInfo(); };
   $('#tiX').onclick = () => selecionarToken(null);
+  if ($('#tiTamM')) { const passo = (d) => { const v = t.tam || 1; const ls_ = TAM_TOK.map((x) => x[0]); const n = d > 0 ? ls_.find((x) => x > v + 0.01) : [...ls_].reverse().find((x) => x < v - 0.01); if (n === undefined) return toast(d > 0 ? 'Esse já é o maior tamanho dos botões. Use o puxador no canto do token para ir além.' : 'Esse já é o menor tamanho.'); mudarTam(t, n); };
+    $('#tiTamM').onclick = () => passo(-1); $('#tiTamP').onclick = () => passo(1); }
   $$('[data-pv]', box).forEach((bt) => (bt.onclick = () => ajustarPV(t, +bt.dataset.pv)));
   $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = ats[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); const d = (String(a[2]).match(/\d+\s*d\s*\d+(?:\s*[+-]\s*\d+)?/gi) || []).map((x) => x.replace(/\s/g, '').toLowerCase()).join('+'); resolverAtaque(`${t.nome} · ${a[0]}`, alvo, a[1], d); }); }));
   $$('[data-arma]', box).forEach((bt) => (bt.onclick = () => { const fA = fichaDoToken(t); const it = fA && (fA.sacola || []).find((x) => x.id === bt.dataset.arma); if (it) atacarComArma(t, fA, it); }));
