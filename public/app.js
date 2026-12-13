@@ -7,7 +7,10 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mod = (v) => Math.floor(((+v || 10) - 10) / 2);
 // modificador da ficha: o calculado pela regra, ou o valor que o jogador escreveu por cima
-const modA = (f, k) => { const o = f && f.modM && f.modM[k]; return o !== undefined && o !== null && o !== '' && !isNaN(+o) ? +o : mod(f && f.atr ? f.atr[k] : 10); };
+// valor de um atributo; Fé, Arcano e Mente que ainda não existem na ficha herdam de SAB, INT e da média das duas
+const ATR_HERDA = { fe: (a) => a.sab, arc: (a) => a.int, men: (a) => Math.floor(((+a.int || 10) + (+a.sab || 10)) / 2) };
+const atrV = (f, k) => { const a = (f && f.atr) || {}; const v = a[k]; if (v !== undefined && v !== null && v !== '' && !isNaN(+v)) return +v; const h_ = ATR_HERDA[k] && ATR_HERDA[k](a); return h_ !== undefined && h_ !== null && !isNaN(+h_) ? +h_ : 10; };
+const modA = (f, k) => { const o = f && f.modM && f.modM[k]; return o !== undefined && o !== null && o !== '' && !isNaN(+o) ? +o : mod(atrV(f, k)); };
 const sinal = (n) => (n >= 0 ? '+' + n : '' + n);
 function rngSeed(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const ls = {
@@ -945,7 +948,7 @@ function resolverAtaque(rot, alvo, atq, danoExpr) {
 const IDX_ATR = { for: 0, des: 1, con: 2, int: 3, sab: 4, car: 5 };
 function modTR(t, a) {
   const f = t.fichaId && S.fichas[t.fichaId]; if (f) return modA(f, a) + (f.salv && f.salv[a] ? pbDe(f) : 0);
-  const b = t.ref && BESTIARIO.find((x) => x.i === t.ref); return b && b.atr ? mod(b.atr[IDX_ATR[a]]) : 0;
+  const b = t.ref && BESTIARIO.find((x) => x.i === t.ref); if (!b || !b.atr) return 0; if (a === 'fe') a = 'sab'; if (a === 'arc') a = 'int'; if (a === 'men') return mod(Math.floor((b.atr[3] + b.atr[4]) / 2)); return mod(b.atr[IDX_ATR[a]]);
 }
 // teste de resistência: rola para cada alvo e aplica dano cheio, metade ou nenhum
 function resolverTR(rot, alvos, m, cd, danoExpr) {
@@ -1336,7 +1339,7 @@ let fichaAberta = null;
 function novaFicha() {
   if (!ehMestre() && !sincronizado) return toast('Aguarde a conexão com a mesa do mestre.');
   const meus = Object.values(S.fichas).filter((f) => f.dono === eu.id).length;
-  const f = { id: uid(), dono: eu.id, nome: ehMestre() && !MESA.solo ? 'Aliado' : (eu.nome || 'Herói') + (meus ? ' ' + (meus + 1) : ''), classe: 'Guerreiro', raca: 'Humano', nivel: 1, pv: 10, pvMax: 10, ca: 14, desloc: 30, atr: { for: 14, des: 12, con: 13, int: 10, sab: 11, car: 10 }, prof: {}, salv: {}, conds: [], cor: PAL_CLASSE['Guerreiro'][0], img: null, notas: '', po: 10, sacola: [{ ...ITENS.find((x) => x.k === 'espadalonga'), id: uid(), qtd: 1 }, { ...ITENS.find((x) => x.k === 'pocao'), id: uid(), qtd: 1 }, { ...ITENS.find((x) => x.k === 'corda'), id: uid(), qtd: 1 }] };
+  const f = { id: uid(), dono: eu.id, nome: ehMestre() && !MESA.solo ? 'Aliado' : (eu.nome || 'Herói') + (meus ? ' ' + (meus + 1) : ''), classe: 'Guerreiro', raca: 'Humano', nivel: 1, pv: 10, pvMax: 10, ca: 14, desloc: 30, atr: { for: 14, des: 12, con: 13, int: 10, sab: 11, car: 10, fe: 10, arc: 10, men: 10 }, prof: {}, salv: {}, conds: [], cor: PAL_CLASSE['Guerreiro'][0], img: null, notas: '', po: 10, sacola: [{ ...ITENS.find((x) => x.k === 'espadalonga'), id: uid(), qtd: 1 }, { ...ITENS.find((x) => x.k === 'pocao'), id: uid(), qtd: 1 }, { ...ITENS.find((x) => x.k === 'corda'), id: uid(), qtd: 1 }] };
   fazer({ k: 'ficha', f }); fichaAberta = f.id; renderAba();
 }
 function abaFichas(c) {
@@ -1359,11 +1362,11 @@ function fichaEditor(c, f) {
     <div class="fhead" style="--cc:${esc(f.cor)}"><div class="ret"><img src="${esc(retratoDe(f))}" alt="Retrato de ${esc(f.nome)}"></div><div class="fh-tx"><input class="fh-nome" data-c="nome" value="${esc(f.nome)}" ${dis} aria-label="Nome"><div class="chips"><span class="chip cl">${esc(f.classe)} ${f.nivel}</span><span class="chip">${esc(f.raca)}</span><span class="chip">CA ${f.ca}</span></div>${pode ? '<div class="linha2"><button class="btn peq" id="fImg">Trocar imagem</button><button class="btn peq" id="fImgP">Emblema</button><input type="color" data-c="cor" value="' + esc(f.cor) + '" title="Cor do token" style="width:44px;flex:none;padding:2px;height:34px"></div>' : ''}</div></div>
     ${(() => { const clLivre = !CLASSES.includes(f.classe), rcLivre = !RACAS.includes(f.raca); const sel = (lista, v, livre, k) => `<select data-livre="${k}" ${dis}>${lista.map((x) => `<option ${!livre && x === v ? 'selected' : ''}>${x}</option>`).join('')}<option value="__outra" ${livre ? 'selected' : ''}>Outra…</option></select>`;
       return `<div class="grade3"><div><label>Classe</label>${sel(CLASSES, f.classe, clLivre, 'classe')}</div><div><label>Raça</label>${sel(RACAS, f.raca, rcLivre, 'raca')}</div><div><label>Nível</label><input type="number" min="1" max="20" data-c="nivel" value="${f.nivel}" ${dis}></div></div>
-      ${clLivre || rcLivre ? `<div class="grade3">${clLivre ? `<div><label>Nome da classe</label><input data-c="classe" value="${esc(f.classe)}" placeholder="Ex.: Caçador de Dragões" ${dis}></div><div><label>Atributo de magia</label><select data-c="atrMagia" ${dis}>${[['', 'Nenhum'], ['int', 'Inteligência'], ['sab', 'Sabedoria'], ['car', 'Carisma']].map(([k, n]) => `<option value="${k}" ${(f.atrMagia || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}${rcLivre ? `<div><label>Nome da raça</label><input data-c="raca" value="${esc(f.raca)}" placeholder="Ex.: Povo das marés" ${dis}></div>` : ''}</div>` : ''}`; })()}
+      ${clLivre || rcLivre ? `<div class="grade3">${clLivre ? `<div><label>Nome da classe</label><input data-c="classe" value="${esc(f.classe)}" placeholder="Ex.: Caçador de Dragões" ${dis}></div><div><label>Atributo de magia</label><select data-c="atrMagia" ${dis}>${[['', 'Nenhum'], ['arc', 'Arcano'], ['fe', 'Fé'], ['men', 'Mente'], ['int', 'Inteligência'], ['sab', 'Sabedoria'], ['car', 'Carisma']].map(([k, n]) => `<option value="${k}" ${(f.atrMagia || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}${rcLivre ? `<div><label>Nome da raça</label><input data-c="raca" value="${esc(f.raca)}" placeholder="Ex.: Povo das marés" ${dis}></div>` : ''}</div>` : ''}`; })()}
     <div class="grade3"><div><label>PV atual</label><input type="number" data-c="pv" value="${f.pv}" ${dis}></div><div><label>PV máx.</label><input type="number" data-c="pvMax" value="${f.pvMax}" ${dis}></div><div><label>CA</label><input type="number" data-c="ca" value="${f.ca}" ${dis}></div></div>
     ${pode ? `<div class="linha2"><button class="btn peq x" data-pv="-5">Dano 5</button><button class="btn peq x" data-pv="-1">Dano 1</button><button class="btn peq" data-pv="1">Cura 1</button><button class="btn peq" data-pv="5">Cura 5</button></div>` : ''}
     <div class="mut">Bônus de proficiência ${sinal(pb)} · Deslocamento ${f.desloc || 30} pés · Iniciativa ${sinal(modA(f, 'des'))}</div>
-    <div class="grade3">${ATRS.map(([k, s]) => `<div class="atr" style="--ac:${COR_ATR[k]}"><small>${s}</small><input type="number" data-a="${k}" value="${f.atr[k]}" ${dis} aria-label="Valor de ${s}"><div class="atr-m"><input class="${f.modM && f.modM[k] !== undefined && f.modM[k] !== '' ? 'manual' : ''}" data-m="${k}" inputmode="numeric" value="${sinal(modA(f, k))}" ${dis} aria-label="Modificador de ${s}" title="Modificador: calculado pela regra. Escreva outro valor para mudar; apague para voltar ao calculado."><button data-rola="${k}" title="Rolar teste de ${s}" aria-label="Rolar teste de ${s}"><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M3 7l9 5 9-5"/></svg></button></div></div>`).join('')}</div>
+    <div class="grade3">${ATRS.map(([k, s]) => `<div class="atr" style="--ac:${COR_ATR[k]}"><small>${s}</small><input type="number" data-a="${k}" value="${atrV(f, k)}" ${dis} aria-label="Valor de ${s}"><div class="atr-m"><input class="${f.modM && f.modM[k] !== undefined && f.modM[k] !== '' ? 'manual' : ''}" data-m="${k}" inputmode="numeric" value="${sinal(modA(f, k))}" ${dis} aria-label="Modificador de ${s}" title="Modificador: calculado pela regra. Escreva outro valor para mudar; apague para voltar ao calculado."><button data-rola="${k}" title="Rolar teste de ${s}" aria-label="Rolar teste de ${s}"><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M3 7l9 5 9-5"/></svg></button></div></div>`).join('')}</div>
     <div><label>Salvaguardas</label><div class="peric">${ATRS.map(([k, s, n]) => { const b = modA(f, k) + (f.salv[k] ? pb : 0); return `<div><input type="checkbox" data-s="${k}" ${f.salv[k] ? 'checked' : ''} ${dis}><span>${n}</span><button data-rs="${k}" style="background:${hexA(COR_ATR[k], 0.2)};color:${COR_ATR[k]};border-color:${hexA(COR_ATR[k], 0.5)}">${sinal(b)}</button></div>`; }).join('')}</div></div>
     <div><label>Perícias</label><div class="peric">${PERICIAS.map(([n, a]) => { const b = modA(f, a) + (f.prof[n] ? pb : 0); return `<div><input type="checkbox" data-p="${esc(n)}" ${f.prof[n] ? 'checked' : ''} ${dis}><span>${n} <em>${a.toUpperCase()}</em></span><button data-rp="${esc(n)}" style="background:${hexA(COR_ATR[a], 0.2)};color:${COR_ATR[a]};border-color:${hexA(COR_ATR[a], 0.5)}">${sinal(b)}</button></div>`; }).join('')}</div></div>
     <div><label>Condições</label><div class="conds">${CONDICOES.map((n) => `<button data-cd="${n}" class="${f.conds.includes(n) ? 'on' : ''}" ${dis}>${n}</button>`).join('')}</div></div>
@@ -1384,11 +1387,11 @@ function fichaEditor(c, f) {
     if (v === '__outra') v = k === 'classe' ? 'Nova classe' : 'Nova raça';
     if (k === 'classe' && PAL_CLASSE[a_.classe] && a_.cor === PAL_CLASSE[a_.classe][0] && PAL_CLASSE[v]) a_.cor = PAL_CLASSE[v][0];
     a_[k] = v; salvarF(true); fichaEditor(c, atual()); if (i.value === '__outra') { const inp = $(`input[data-c=${k}]`, c); if (inp) { inp.focus(); inp.select(); } } }));
-  $$('[data-a]', c).forEach((i) => (i.oninput = () => { atual().atr[i.dataset.a] = +i.value || 10; salvarF(); }));
+  $$('[data-a]', c).forEach((i) => { i.oninput = () => { atual().atr[i.dataset.a] = +i.value || 10; salvarF(); }; i.onchange = () => setTimeout(() => fichaEditor(c, atual()), 0); }); // ao sair do campo, o modificador se atualiza
   $$('[data-a]', c).forEach((i) => (i.onchange = () => fichaEditor(c, atual())));
   // modificador editável: vazio volta ao calculado; igual ao calculado também
   $$('[data-m]', c).forEach((i) => { i.onfocus = () => i.select(); i.onchange = () => { const k = i.dataset.m, a_ = atual(); a_.modM = { ...(a_.modM || {}) }; const t = i.value.trim().replace(',', '.'); const v = parseInt(t, 10);
-    if (t === '' || isNaN(v) || v === mod(a_.atr[k])) delete a_.modM[k]; else a_.modM[k] = v; salvarF(true); i.onchange = null; setTimeout(() => fichaEditor(c, atual()), 0); }; });
+    if (t === '' || isNaN(v) || v === mod(atrV(a_, k))) delete a_.modM[k]; else a_.modM[k] = v; salvarF(true); i.onchange = null; setTimeout(() => fichaEditor(c, atual()), 0); }; });
   $$('[data-c=nivel],[data-c=ca]', c).forEach((i) => (i.onchange = () => fichaEditor(c, atual())));
   $$('[data-s]', c).forEach((i) => (i.onchange = () => { atual().salv[i.dataset.s] = i.checked; salvarF(true); fichaEditor(c, atual()); }));
   $$('[data-p]', c).forEach((i) => (i.onchange = () => { atual().prof[i.dataset.p] = i.checked; salvarF(true); fichaEditor(c, atual()); }));
@@ -1495,7 +1498,7 @@ const FORMA_D = {
   100: ['M16 4L30 16L16 40L2 16Z M32 8L46 20L32 44L18 20Z', 'M2 16L16 22L30 16M18 20L32 26L46 20'],
 };
 function svgDado(n) { const [a, b] = COR_D[n]; const [fora, dentro] = FORMA_D[n]; const id = 'gd' + n; return `<svg viewBox="0 0 48 48"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><path d="${fora}" fill="url(#${id})" stroke="rgba(255,255,255,.55)" stroke-width="1.5" stroke-linejoin="round"/><path d="${dentro}" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1.2" stroke-linejoin="round"/></svg>`; }
-const COR_ATR = { for: '#FF6B6B', des: '#2EE59D', con: '#FFB547', int: '#4EA8FF', sab: '#17E9D5', car: '#FF6FD8' };
+const COR_ATR = { for: '#FF6B6B', des: '#2EE59D', con: '#FFB547', int: '#4EA8FF', sab: '#17E9D5', car: '#FF6FD8', fe: '#FFD166', arc: '#B07CFF', men: '#9FB8FF' };
 /* --- Notas --- */
 function abaNotas(c) {
   c.innerHTML = `<div class="sec"><div class="cab"><h3>Notas da mesa</h3></div>
@@ -1506,10 +1509,10 @@ function abaNotas(c) {
 }
 /* --- Magias (SRD) --- */
 /* ===================== grimório (SRD em português) ===================== */
-const ATR_CONJ = { Mago: 'int', Clérigo: 'sab', Druida: 'sab', Patrulheiro: 'sab', Bardo: 'car', Bruxo: 'car', Feiticeiro: 'car', Paladino: 'car' };
+const ATR_CONJ = { Mago: 'arc', Clérigo: 'fe', Druida: 'sab', Patrulheiro: 'sab', Bardo: 'car', Bruxo: 'arc', Feiticeiro: 'arc', Paladino: 'fe' };
 const FX_DANO = { fogo: 'fogo', frio: 'gelo', elétrico: 'raio', ácido: 'acido', veneno: 'acido', necrótico: 'sombra', psíquico: 'sombra', radiante: 'luz', energia: 'arcano', trovejante: 'impacto', concussão: 'impacto', cortante: 'corte', perfurante: 'estocada' };
 const COR_DANO = { fogo: '#FF6A1F', frio: '#5CC8FF', elétrico: '#6DB8FF', ácido: '#7CFF3A', veneno: '#7CFF3A', necrótico: '#8A3DF0', psíquico: '#D06BFF', radiante: '#FFD86B', energia: '#9B6BFF', trovejante: '#FFB547' };
-const NOME_ATR = { for: 'Força', des: 'Destreza', con: 'Constituição', int: 'Inteligência', sab: 'Sabedoria', car: 'Carisma' };
+const NOME_ATR = { for: 'Força', des: 'Destreza', con: 'Constituição', int: 'Inteligência', sab: 'Sabedoria', car: 'Carisma', fe: 'Fé', arc: 'Arcano', men: 'Mente' };
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const magiaPor = (i) => GRIMORIO.find((m) => m.i === i);
 function conjurador(f) {
