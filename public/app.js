@@ -1663,7 +1663,7 @@ function entrar(m) {
   const rec0 = ls.get('runa_recentes', []); const ant = rec0.find((r) => r.codigo === m.codigo); const nomeRec = S.nome === 'Conectando…' ? (ant && ant.nome && ant.nome !== 'Conectando…' ? ant.nome : 'Mesa ' + m.codigo) : S.nome;
   const rec = rec0.filter((r) => r.codigo !== m.codigo); rec.unshift({ codigo: m.codigo, nome: nomeRec, papel: m.papel, solo: !!m.solo, ts: Date.now() }); ls.set('runa_recentes', rec.slice(0, 8));
   history.replaceState(null, '', location.pathname + (m.solo ? '' : '#' + m.codigo));
-  montarMesa(); rede.iniciar(m.codigo);
+  montarMesa(); rede.iniciar(m.codigo); Visita.mesa();
   if (m.papel === 'jogador') abrirAba('fichas');
 }
 function sair() { rede.parar(); clearInterval(helloT); clearInterval(hbT); MESA = null; S = null; history.replaceState(null, '', location.pathname); $('#mesa').innerHTML = ''; telaEntrada(); }
@@ -1697,4 +1697,27 @@ function voltarParaMesa() {
 }
 document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#btVersao')) atualizarVersao(); });
 setInterval(conferirVersao, 120000); document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersao(); });
-window.addEventListener('DOMContentLoaded', () => { telaEntrada(); if (voltarParaMesa()) { requestAnimationFrame(desenhar); setTimeout(conferirVersao, 5000); return; } abertura(() => { const n = $('#eNome'); if (n) n.focus(); }); setTimeout(conferirVersao, 5000); requestAnimationFrame(desenhar); if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.RUNA_PREVIA) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+/* ===================== contador de visitas (só o autor vê, no painel do Opus) ===================== */
+// Manda só um código aleatório do navegador; sem nome, e-mail ou IP. Conta uma visita por sessão e
+// "entrou numa mesa" uma vez por dia. Não roda fora do site oficial (prévias e testes não contam).
+const Visita = (() => {
+  const API = 'https://opus.mindspyre.com/api/visita';
+  const ativo = () => location.hostname === 'runa.mindspyre.com' && !window.RUNA_PREVIA;
+  const dia = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  function vid() {
+    let v = ls.get('ms_vid', null);
+    if (typeof v !== 'string' || !/^[a-z0-9]{16,40}$/.test(v)) {
+      const b = new Uint8Array(20); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(b) : b.forEach((_, i) => { b[i] = Math.random() * 256; });
+      v = Array.from(b, (x) => (x % 36).toString(36)).join(''); ls.set('ms_vid', v);
+    }
+    return v;
+  }
+  function enviar(ev) {
+    try { fetch(API, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ app: 'runa', vid: vid(), ev }) }).catch(() => {}); } catch (e) {}
+  }
+  return {
+    abriu() { if (!ativo()) return; try { if (sessionStorage.getItem('ms_vis') === dia()) return; sessionStorage.setItem('ms_vis', dia()); } catch (e) {} enviar('visita'); },
+    mesa() { if (!ativo() || ls.get('ms_vis_mesa', '') === dia()) return; ls.set('ms_vis_mesa', dia()); enviar('mesa'); },
+  };
+})();
+window.addEventListener('DOMContentLoaded', () => { Visita.abriu(); telaEntrada(); if (voltarParaMesa()) { requestAnimationFrame(desenhar); setTimeout(conferirVersao, 5000); return; } abertura(() => { const n = $('#eNome'); if (n) n.focus(); }); setTimeout(conferirVersao, 5000); requestAnimationFrame(desenhar); if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.RUNA_PREVIA) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
