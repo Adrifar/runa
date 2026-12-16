@@ -762,7 +762,8 @@ function montarFerramentas() {
 // no celular, painéis que somem sozinhos depois de escolher a ação, para liberar o mapa
 const ehCelular = () => window.innerWidth <= 900;
 let opcRecolhida = false, tokInfoRecolhido = false, tiExpandido = false;
-function recolherTokInfo() { if (!ehCelular()) return; tokInfoRecolhido = true; const b = $('#tokInfo'); if (b) b.classList.add('oculto'); }
+// ao escolher um ataque/efeito/magia o cartão some (PC e celular); volta ao tocar de novo no token
+function recolherTokInfo() { tokInfoRecolhido = true; const b = $('#tokInfo'); if (b) b.classList.add('oculto'); }
 function montarOpcoes() {
   const o = $('#opcFerr'); let h = ''; o.classList.toggle('recolhida', opcRecolhida && ehCelular());
   if (ferramenta === 'nevoa' && ehMestre()) {
@@ -870,7 +871,7 @@ function marcarBarraTok() { $$('#barraTok [data-bt]').forEach((b) => b.classList
 function mostrarTokInfo() {
   const box = $('#tokInfo'); const t = S && S.tokens.find((x) => x.id === tokSel);
   if (!t) { box.classList.add('oculto'); return; }
-  if (tokInfoRecolhido && ehCelular()) { box.classList.add('oculto'); return; }
+  if (tokInfoRecolhido) { box.classList.add('oculto'); return; }
   const verPV = t.pvMax > 0 && (ehMestre() || t.dono === eu.id || t.pj);
   const f = t.pvMax ? clamp(t.pv / t.pvMax, 0, 1) : 0; const b = t.ref && BESTIARIO.find((x) => x.i === t.ref);
   let h = `<div class="ti-alca" title="Arraste para mover"><i></i></div><div class="ti-cab"><img src="${esc(retratoDe(t))}" alt="" style="border-color:${esc(t.cor || corDe(t))}"><div><h4>${esc(t.nome)}</h4><small>${t.pj ? esc(t.classe || 'Personagem') : esc([b ? b.tn : '', t.tipo || 'criatura', b ? 'ND ' + b.nd : ''].filter(Boolean).join(' · '))}</small></div><button class="btn peq" id="tiX">✕</button></div>`;
@@ -901,7 +902,7 @@ function mostrarTokInfo() {
   $$('[data-at]', box).forEach((bt) => (bt.onclick = () => { const a = ats[+bt.dataset.at]; pedirAlvo(t, fxDeAtaque(a[0], a[2]), a[0], (alvo) => { Som.criatura(t.tipo || 'humanoide', 'ataca'); rede.enviar({ t: 'eph', e: { tipo: 'som', t: t.tipo || 'humanoide', a: 'ataca' }, de: eu.id }); const d = (String(a[2]).match(/\d+\s*d\s*\d+(?:\s*[+-]\s*\d+)?/gi) || []).map((x) => x.replace(/\s/g, '').toLowerCase()).join('+'); resolverAtaque(`${t.nome} · ${a[0]}`, alvo, a[1], d); }); }));
   $$('[data-arma]', box).forEach((bt) => (bt.onclick = () => { const fA = fichaDoToken(t); const it = fA && (fA.sacola || []).find((x) => x.id === bt.dataset.arma); if (it) atacarComArma(t, fA, it); }));
   $$('[data-fx]', box).forEach((bt) => (bt.onclick = () => pedirAlvo(t, bt.dataset.fx, bt.title)));
-  $$('[data-tmg]', box).forEach((bt) => (bt.onclick = () => { const m = magiaPor(bt.dataset.tmg); lancarMagia(m, m.l, t); }));
+  $$('[data-tmg]', box).forEach((bt) => (bt.onclick = () => { const m = magiaPor(bt.dataset.tmg); recolherTokInfo(); lancarMagia(m, m.l, t); }));
   if ($('#tiFicha')) $('#tiFicha').onclick = () => { abrirAba('fichas'); fichaAberta = t.fichaId; renderAba(); };
   if ($('#tiEd')) $('#tiEd').onclick = () => editarCriatura(t);
   if ($('#tiDel')) $('#tiDel').onclick = () => { fazer({ k: 'tokDel', id: t.id }); selecionarToken(null); };
