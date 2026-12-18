@@ -65,12 +65,12 @@ const Licenca = (() => {
           .finally(() => (b.disabled = false)); };
       $('#lCodF', m).onsubmit = (e) => { e.preventDefault(); const b = e.target.querySelector('button'); $('#lErrC', m).textContent = ''; b.disabled = true;
         post('app-verificar', { app: APP, email: get('runa_email_pend'), codigo: $('#lCod', m).value.trim() })
-          .then((j) => { set('runa_conta', { email: j.email, token: j.token }); return conferir().then((l) => (l.ok ? okFinal(l) : passo('comprar'))); })
+          .then((j) => { set('runa_conta', { email: j.email, token: j.token }); if (typeof listarNuvem === 'function') listarNuvem(); return conferir().then((l) => (l.ok ? okFinal(l) : passo('comprar'))); })
           .catch((er) => { $('#lErrC', m).textContent = (er && er.erro) || 'Não foi possível conferir o código. Tente de novo.'; })
           .finally(() => (b.disabled = false)); };
       $('#lReenv', m).onclick = () => post('app-codigo', { app: APP, email: get('runa_email_pend') }).then(() => { $('#lErrC', m).textContent = 'Novo código enviado. Use o do e-mail mais recente.'; contar(60); }).catch((er) => { $('#lErrC', m).textContent = (er && er.erro) || 'Não foi possível reenviar agora.'; contar((er && er.espera) || 30); });
       $('#lTroca', m).onclick = () => passo('email');
-      $('#lSair', m).onclick = () => { del('runa_conta'); del('runa_lic'); passo('email'); };
+      $('#lSair', m).onclick = () => { del('runa_conta'); del('runa_lic'); if (typeof listarNuvem === 'function') listarNuvem(); passo('email'); };
       $('#lPix', m).onclick = (e) => { const b = e.target; $('#lErrP', m).textContent = ''; b.disabled = true;
         api('colaborar', { app: APP, valor: PRECO }).then((j) => {
           if (j.ja_liberado) return conferir().then(okFinal);

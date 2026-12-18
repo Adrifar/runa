@@ -525,3 +525,11 @@ body:has(#mesa:not(.oculto)){position:fixed;inset:0;overflow:hidden;overscroll-b
   #zoomBox>#zGiro0.on{background:#3FD6C6;color:#06221F;border-color:#3FD6C6}
   #zoomBox>#zEsticar.on{background:#FFC857;color:#3a2600;border-color:#FFC857}
 }
+
+.nuvem-marca{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-left:6px;color:var(--suave)}
+.nuvem-marca svg{width:20px;height:20px}
+.nuvem-marca[data-s="ok"]{color:#3DDC97}
+.nuvem-marca[data-s="enviando"]{color:#F2C94C;animation:nuvemPisca 1s ease-in-out infinite}
+.nuvem-marca[data-s="erro"]{color:#FF6B6B}
+.nuvem-marca[data-s="fora"]{opacity:.45}
+@keyframes nuvemPisca{50%{opacity:.4}}

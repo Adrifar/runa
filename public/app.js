@@ -175,6 +175,7 @@ function salvar() {
     if (imgDataURL) { if (!ls.set('runa_img_' + S.codigo, { ver: S.mapa.imgVer, d: imgDataURL })) toast('A imagem do mapa é grande demais para ficar salva neste aparelho.'); }
     ls.set('runa_nm_' + S.codigo, notasMestre);
     if (!ok) toast('Não consegui salvar a mesa neste aparelho.');
+    if (!MESA.solo) Nuvem.salvar(S, notasMestre, imgDataURL);
   }, 600);
 }
 
@@ -694,6 +695,7 @@ function montarMesa() {
     <div class="nome-mesa" id="nomeMesa"></div>
     ${MESA.solo ? '' : `<button class="cod" id="btCod" title="Copiar convite">${esc(MESA.codigo)}</button>`}
     <div class="on" id="conexao"><i></i><span></span></div>
+    ${ehMestre() && !MESA.solo ? `<span class="nuvem-marca" id="nuvemMarca" data-s="${Nuvem.ligada() ? Nuvem.estado() : 'fora'}" role="img" aria-label="Situação da mesa na nuvem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.5 4.25 4.25 0 0 0 7 18z"/></svg></span>` : ''}
     <button class="nova-versao ${versaoNova ? '' : 'oculto'}" id="btVersao" title="Há uma versão nova do Runa"><span class="nv-t">Nova versão · </span><b>Atualizar</b></button>
     <div class="esp"></div>
     <span class="papel ${ehMestre() ? '' : 'j'}">${MESA.solo ? 'Solo' : ehMestre() ? 'Mestre' : 'Jogador'}</span>
@@ -1637,21 +1639,44 @@ function telaEntrada() {
       <div class="ou">ou</div>
       <div><label>Entrar com código</label><div class="linha2"><input id="eCod" value="${esc(codHash)}" placeholder="ABC123" autocomplete="off" style="text-transform:uppercase;letter-spacing:.14em;font-weight:800"><button class="btn t" id="eEntrar" style="flex:none">Entrar</button></div></div>
       <button class="btn" id="eSolo">Jogar sozinho neste aparelho</button>
+      <div id="eNuvem"></div>
       ${rec.length ? `<div><label>Mesas recentes</label><div class="recentes">${rec.slice(0, 5).map((r) => `<button data-r="${esc(r.codigo)}" data-p="${r.papel}" data-s="${r.solo ? 1 : 0}"><span>${esc(r.nome === 'Conectando…' ? 'Mesa ' + r.codigo : r.nome)}</span><small>${r.solo ? 'solo' : r.papel === 'mestre' ? 'mestre · ' + esc(r.codigo) : 'jogador · ' + esc(r.codigo)}</small></button>`).join('')}</div></div>` : ''}
     </div></div>`;
   const nome = () => { const n = $('#eNome').value.trim(); if (!n) { toast('Digite o seu nome.'); $('#eNome').focus(); return null; } eu.nome = n; const g = ls.get('runa_eu', {}); g.nome = n; ls.set('runa_eu', { ...g, nome: n, id: g.id || eu.id }); return n; };
   $('#eCriar').onclick = () => { if (!nome()) return; const nm = $('#eMesa').value.trim() || 'Nova aventura'; Licenca.exigir(() => { const cod = gerarCodigo(); S = estadoVazio(nm, cod); entrar({ codigo: cod, papel: 'mestre' }); }); };
   $('#eSolo').onclick = () => { if (!nome()) return; const cod = 'SOLO' + gerarCodigo().slice(0, 4); S = estadoVazio('Aventura solo', cod); entrar({ codigo: cod, papel: 'mestre', solo: true }); };
   $('#eEntrar').onclick = () => { if (!nome()) return; const cod = $('#eCod').value.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(cod)) return toast('O código tem 6 letras ou números.'); S = null; entrar({ codigo: cod, papel: 'jogador' }); };
+  listarNuvem();
   $('#eAbertura').onclick = () => abertura(() => { const n = $('#eNome'); if (n) n.focus(); });
   $('#eMesa').onkeydown = (e) => { if (e.key === 'Enter') $('#eCriar').click(); };
   $('#eCod').onkeydown = (e) => { if (e.key === 'Enter') $('#eEntrar').click(); };
   $('#eCod').oninput = (e) => { const v = e.target.value; const c = extrairCodigo(v); if (c !== v) e.target.value = c; };
   $$('[data-r]').forEach((b) => (b.onclick = () => {
     if (!nome()) return; const cod = b.dataset.r, papel = b.dataset.p, solo = b.dataset.s === '1';
-    if (papel === 'mestre') { const s = ls.get('runa_mesa_' + cod, null); if (!s) return toast('Esta mesa não está mais salva neste aparelho.'); const ir = () => { S = s; entrar({ codigo: cod, papel, solo }); }; if (solo) ir(); else Licenca.exigir(ir); }
+    if (papel === 'mestre') { const s = ls.get('runa_mesa_' + cod, null); if (!s) { if (!solo && Nuvem.ligada()) return abrirDaNuvem(cod); return toast('Esta mesa não está mais salva neste aparelho.'); } const ir = () => { S = s; entrar({ codigo: cod, papel, solo }); }; if (solo) ir(); else Licenca.exigir(ir); }
     else { S = null; entrar({ codigo: cod, papel }); }
   }));
+}
+// lista "Minhas mesas na nuvem" na tela de entrada (só com a conta de mestre logada)
+function listarNuvem() {
+  const box = $('#eNuvem'); if (!box) return;
+  if (!Nuvem.ligada()) { box.innerHTML = ''; return; }
+  box.innerHTML = '<label>Minhas mesas na nuvem</label><p class="mut" style="margin:0">Carregando…</p>';
+  Nuvem.migrar().catch(() => {}).then(() => Nuvem.listar()).then((ms) => {
+    if (!$('#eNuvem')) return;
+    if (!ms.length) { box.innerHTML = '<label>Minhas mesas na nuvem</label><p class="mut" style="margin:0">As mesas que você criar como mestre ficam salvas aqui e abrem em qualquer aparelho.</p>'; return; }
+    const quando = (t) => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    box.innerHTML = `<label>Minhas mesas na nuvem</label><div class="recentes">${ms.slice(0, 8).map((m) => `<button data-nv="${esc(m.codigo)}"><span>${esc(m.nome || 'Mesa ' + m.codigo)}</span><small>${esc(m.codigo)} · ${quando(m.atualizado_em)}</small></button>`).join('')}</div>`;
+    $$('[data-nv]', box).forEach((b) => (b.onclick = () => { const n = $('#eNome').value.trim(); if (!n) { toast('Digite o seu nome.'); $('#eNome').focus(); return; } eu.nome = n; abrirDaNuvem(b.dataset.nv); }));
+  }).catch(() => { if ($('#eNuvem')) box.innerHTML = '<label>Minhas mesas na nuvem</label><p class="mut" style="margin:0">Não foi possível carregar agora.</p>'; });
+}
+// abre a mesa salva na nuvem: baixa para este aparelho e entra como mestre
+function abrirDaNuvem(cod) {
+  Licenca.exigir(() => {
+    toast('Abrindo a mesa da nuvem…');
+    Nuvem.baixar(cod).then((st) => { S = st; entrar({ codigo: cod, papel: 'mestre' }); })
+      .catch((e) => toast((e && e.erro) || 'Não foi possível abrir a mesa da nuvem agora.'));
+  });
 }
 function entrar(m) {
   Som.ambiente(false); MESA = m; eu.id = idPara(m.codigo, m.papel); sincronizado = false; cam.ajustada = false; endireitarCam(); tokSel = null; fichaAberta = null; aba = 'mesa'; logPrivado.length = 0;
@@ -1667,7 +1692,7 @@ function entrar(m) {
   montarMesa(); rede.iniciar(m.codigo); Visita.mesa();
   if (m.papel === 'jogador') abrirAba('fichas');
 }
-function sair() { rede.parar(); clearInterval(helloT); clearInterval(hbT); MESA = null; S = null; history.replaceState(null, '', location.pathname); $('#mesa').innerHTML = ''; telaEntrada(); }
+function sair() { if (MESA && S && ehMestre() && !MESA.solo) Nuvem.agora(S, notasMestre, imgDataURL); rede.parar(); clearInterval(helloT); clearInterval(hbT); MESA = null; S = null; history.replaceState(null, '', location.pathname); $('#mesa').innerHTML = ''; telaEntrada(); }
 // guarda o nome da mesa nos recentes quando o jogador sincroniza
 setInterval(() => { if (MESA && S && MESA.papel === 'jogador' && sincronizado) { const rec = ls.get('runa_recentes', []); const r = rec.find((x) => x.codigo === MESA.codigo); if (r && r.nome !== S.nome) { r.nome = S.nome; ls.set('runa_recentes', rec); } } }, 4000);
 
@@ -1722,3 +1747,6 @@ const Visita = (() => {
   };
 })();
 window.addEventListener('DOMContentLoaded', () => { Visita.abriu(); telaEntrada(); if (voltarParaMesa()) { requestAnimationFrame(desenhar); setTimeout(conferirVersao, 5000); return; } abertura(() => { const n = $('#eNome'); if (n) n.focus(); }); setTimeout(conferirVersao, 5000); requestAnimationFrame(desenhar); if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.RUNA_PREVIA) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+
+// ao fechar a aba ou trocar de app, manda o que faltar para a nuvem
+document.addEventListener('visibilitychange', () => { if (document.hidden && MESA && S && ehMestre() && !MESA.solo) Nuvem.agora(S, notasMestre, imgDataURL); });
